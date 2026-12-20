@@ -78,7 +78,7 @@ Siga direto para a Fase 2 (não pare aqui).
 3. Para cada ocorrência registre: ID do anti-pattern, severidade (use a regra do catálogo; ajuste só com justificativa), arquivo e linhas exatos, descrição concreta (cite o trecho/identificador), impacto e recomendação (aponte o `P-xx` do playbook).
    - Ocorrências do mesmo anti-pattern **no mesmo arquivo** viram um finding só, listando todas as linhas.
    - Ocorrências em arquivos diferentes podem ser agrupadas quando a correção é a mesma; liste todos os `arquivo:linha`.
-4. Leia `references/report-template.md` e monte o relatório **exatamente** nesse formato, com os findings **ordenados por severidade** (CRITICAL → HIGH → MEDIUM → LOW) e numerados.
+4. Leia `references/report-template.md` e monte o relatório **exatamente** nesse formato, com os findings **ordenados por severidade** (CRITICAL → HIGH → MEDIUM → LOW) e numerados. Antes de salvar, faça a autoverificação das contagens descrita no template (Summary e Total devem bater com os títulos dos findings).
 5. Imprima o relatório completo no chat e salve-o em Markdown:
    - Se o usuário passou um caminho como argumento (`$ARGUMENTS`), salve nele.
    - Senão, salve em `<raiz-do-repositório-git>/reports/audit-<nome-do-diretório-do-projeto>.md` (use `git rev-parse --show-toplevel`; sem git, use `./reports/`). Crie a pasta `reports/` se não existir.

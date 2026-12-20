@@ -12,6 +12,7 @@ O relatório é impresso no chat **e** salvo em Markdown. Use exatamente esta es
 - **Recommendation**: ação + transformação do playbook (`P-xx`).
 - **Summary**: as contagens devem bater com os findings listados; `Total` = soma.
 - **Deprecated APIs**: se o AP-16 não tiver ocorrências, diga explicitamente "Nenhuma API deprecated encontrada para <stack/versão>".
+- **Autoverificação antes de salvar** (obrigatória): conte os títulos por severidade no texto final (ex.: `grep -cE '^### #[0-9]+ \[HIGH\]' <relatório>` para cada severidade) e confirme que batem com a linha `Summary` e com `Total`. Corrija o Summary se divergir — nunca escreva as contagens de memória.
 - Mínimo esperado: **5 findings** e **pelo menos 1 CRITICAL ou HIGH**. Se encontrar menos, revise a varredura antes de concluir que não existem.
 
 ## Estrutura

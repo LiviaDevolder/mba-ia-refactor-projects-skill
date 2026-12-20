@@ -151,7 +151,166 @@ Os anti-patterns saíram da análise manual, generalizados para qualquer stack:
 
 ## C) Resultados
 
-> Seção preenchida após a execução da skill nos 3 projetos (ver abaixo).
+### Como a execução foi feita
+
+Para provar que a skill funciona **sem depender do contexto em que foi escrita**, cada projeto foi processado numa **sessão nova do Claude Code** (sem histórico), aberta na pasta do projeto, com o comando `/refactor-arch ../reports/audit-project-N.md`. As 3 sessões:
+
+1. imprimiram a Fase 1 e o relatório da Fase 2;
+2. **pararam** em `Proceed with refactoring (Phase 3)? [y/n]` sem tocar em nenhum arquivo do projeto (conferido com `git status`);
+3. após o `y` humano, refatoraram e validaram (baseline do app original → refatoração → boot + chamadas a todos os endpoints → comparação).
+
+Depois, validei os 3 apps **de forma independente** (fora das sessões), com banco novo e porta livre. Os logs estão abaixo.
+
+### Resumo das auditorias
+
+| Projeto | Stack detectada | Arquivos / LOC | CRITICAL | HIGH | MEDIUM | LOW | Total |
+|---|---|---|---|---|---|---|---|
+| 1 — code-smells-project | Python + Flask 3.1.1 (SQLite cru) | 4 / ~780 | 6 | 6 | 4 | 4 | **20** |
+| 2 — ecommerce-api-legacy | Node.js + Express 4.18 (SQLite em memória) | 3 / ~180 | 6 | 4 | 6 | 4 | **20** |
+| 3 — task-manager-api | Python + Flask 3.0.0 (Flask-SQLAlchemy) | 15 / ~1158 | 5 | 4 | 5 | 5 | **19** |
+
+Relatórios completos: [`reports/audit-project-1.md`](reports/audit-project-1.md), [`reports/audit-project-2.md`](reports/audit-project-2.md), [`reports/audit-project-3.md`](reports/audit-project-3.md).
+
+Cobertura da análise manual: os principais problemas da seção A (SQL Injection, credenciais, endpoints admin sem auth, senhas inseguras, God Class/File, N+1, transações, error handling, APIs deprecated, magic numbers, prints) foram todos encontrados pela skill, o que atende ao mínimo de 5 do enunciado com folga.
+
+APIs deprecated: o projeto 3 teve `datetime.utcnow()`, `Model.query.get()` e `type(x) == list` detectados (#13). No projeto 2, o relatório aponta a API só de callbacks do `sqlite3` e o `.verbose()`. No projeto 1, a skill registrou explicitamente "nenhuma API deprecated encontrada para Python 3.13 / Flask 3.1.1".
+
+### Antes × depois
+
+**Projeto 1 — code-smells-project** (monolítico → MVC completo)
+
+```
+ANTES                          DEPOIS
+app.py        (rotas+admin)    app.py                      entry point (create_app + run)
+controllers.py                 .env.example
+models.py     (God File)       src/
+database.py   (conexão global)   app.py                    composition root
+requirements.txt                 config/settings.py        env vars
+                                 database.py               conexão por request (flask.g) + schema/seed com hash
+                                 models/                   produto, usuario, pedido, relatorio, admin (SQL parametrizado)
+                                 controllers/              produto, usuario, pedido, relatorio, admin, system
+                                 views/                    Blueprints por domínio
+                                 services/notification_service.py
+                                 middlewares/              error_handler.py, auth.py (require_admin)
+                                 utils/                    constants, errors, validators
+```
+
+**Projeto 2 — ecommerce-api-legacy** (God Class → MVC com async/await)
+
+```
+ANTES                          DEPOIS
+src/app.js                     src/server.js               entry point
+src/AppManager.js (God Class)  src/app.js                  composition root (DI)
+src/utils.js  (config+estado)  src/config/index.js
+                               src/database/               connection.js (Promise + transações), schema.js
+                               src/models/                 user, course, enrollment, payment, auditLog
+                               src/controllers/            checkout, report, user
+                               src/routes/                 checkout, admin, user (camada View)
+                               src/services/               passwordHasher (scrypt), paymentGateway (sandbox isolado)
+                               src/middlewares/            auth.js, errorHandler.js
+                               src/utils/                  errors, validators, constants, logger, asyncHandler
+```
+
+**Projeto 3 — task-manager-api** (parcialmente organizado → camadas completas, preservando as pastas existentes)
+
+```
+ANTES                          DEPOIS
+app.py  (config hardcoded)     app.py                      entry point + create_app() (composition root)
+database.py                    config/settings.py          env vars (.env via python-dotenv)
+models/  (MD5, to_dict c/ pw)  models/                     hash Werkzeug, to_dict sem senha, is_overdue(), cascades
+routes/  (regra + ORM)         controllers/                task, user, category, report, auth   ← NOVO
+services/notification_service  routes/                     blueprints finos (health, task, user, category, report)
+utils/helpers.py (não usado)   services/                   notification (SMTP via config), auth_service (token assinado)
+seed.py                        middlewares/                error_handler.py, auth.py   ← NOVO
+                               utils/                      constants, validators, dates, formatting, errors
+                               seed.py                     via create_app(), mesmas credenciais de exemplo
+```
+
+### Mudanças de contrato intencionais (segurança)
+
+| Projeto | Mudança |
+|---|---|
+| 1 | `senha` removida de `GET /usuarios*`; `secret_key`/`db_path`/`debug` removidos do `/health`; `/admin/reset-db`, `/admin/query` e `/relatorios/vendas` exigem `X-Admin-Token` (401/403); `/admin/query` aceita só um `SELECT`; login com SQL injection 200 → 401; entradas inválidas 500 → 400 |
+| 2 | `GET /api/admin/financial-report` e `DELETE /api/users/:id` exigem `X-Admin-Token`; DELETE apaga matrículas/pagamentos em cascata (mensagem passa a ser "Usuário deletado"); cartão não vai mais para o log (só os 4 últimos dígitos) |
+| 3 | `password` removido das respostas de usuário/login; `token` do login agora é assinado (itsdangerous); `GET /reports/summary`, `DELETE /users/<id>`, `DELETE /categories/<id>` e alteração de `role`/`active` exigem admin; `priority` inválida 500 → 400 |
+
+### Checklist de validação
+
+| Item | P1 | P2 | P3 |
+|---|---|---|---|
+| **Fase 1** — Linguagem detectada corretamente | ✅ | ✅ | ✅ |
+| Framework detectado corretamente | ✅ | ✅ | ✅ |
+| Domínio da aplicação descrito corretamente | ✅ E-commerce | ✅ LMS com checkout | ✅ Task Manager |
+| Número de arquivos analisados condiz com a realidade | ✅ 4 | ✅ 3 | ✅ 15 |
+| **Fase 2** — Relatório segue o template | ✅ | ✅ | ✅ |
+| Cada finding tem arquivo e linhas exatos | ✅ | ✅ | ✅ |
+| Findings ordenados por severidade | ✅ | ✅ | ✅ |
+| Mínimo de 5 findings | ✅ 20 | ✅ 20 | ✅ 19 |
+| Detecção de APIs deprecated (se aplicável) | ✅ (nenhuma, declarado) | ✅ | ✅ |
+| Skill pausa e pede confirmação antes da Fase 3 | ✅ | ✅ | ✅ |
+| **Fase 3** — Estrutura de diretórios segue MVC | ✅ | ✅ | ✅ |
+| Configuração extraída para módulo de config | ✅ | ✅ | ✅ |
+| Models criados para abstrair dados | ✅ | ✅ | ✅ |
+| Views/Routes separadas | ✅ `src/views/` | ✅ `src/routes/` | ✅ `routes/` |
+| Controllers concentram o fluxo | ✅ | ✅ | ✅ |
+| Error handling centralizado | ✅ | ✅ | ✅ |
+| Entry point claro | ✅ `app.py` | ✅ `src/server.js` | ✅ `app.py` |
+| Aplicação inicia sem erros | ✅ | ✅ | ✅ |
+| Endpoints originais respondem corretamente | ✅ | ✅ | ✅ |
+
+### Logs das aplicações rodando após a refatoração
+
+Validação independente, feita fora das sessões que refatoraram, com banco novo e `ADMIN_TOKEN=tok123`. Porta diferente de 5000 por causa do AirPlay no macOS.
+
+**Projeto 1** (`PORT=5061 python app.py`)
+```
+GET  /                                200    POST /produtos                       201
+GET  /health                          200    PUT  /produtos/11                    200
+GET  /produtos                        200    POST /usuarios                       201
+GET  /produtos/1                      200    POST /login (admin@loja.com)         200
+GET  /produtos/busca?q=mouse          200    POST /login (' OR '1'='1)            401  ← SQLi bloqueada
+GET  /usuarios                        200    POST /pedidos                        201
+GET  /usuarios/1                      200    PUT  /pedidos/1/status               200
+GET  /pedidos                         200    GET  /relatorios/vendas (sem token)  401
+GET  /pedidos/usuario/2               200    GET  /relatorios/vendas (token)      200
+POST /admin/query SELECT (token)      200    POST /admin/query DELETE (token)     400
+DELETE /produtos/11                   200
+GET /usuarios/1 → {"dados":{"criado_em":"...","email":"admin@loja.com","id":1,"nome":"Admin","tipo":"admin"},"sucesso":true}   (sem senha)
+GET /health     → {"ambiente":"development","counts":{...},"database":"connected","status":"ok","versao":"1.0.0"}       (sem secret_key)
+```
+
+**Projeto 2** (`PORT=3061 npm start`)
+```
+POST /api/checkout (cartão 4...)            {"msg":"Sucesso","enrollment_id":2}  [200]
+POST /api/checkout (cartão 5...)            Pagamento recusado                   [400]
+POST /api/checkout (campos faltando)        Bad Request                          [400]
+GET  /api/admin/financial-report (sem token) Autenticação de administrador requerida [401]
+GET  /api/admin/financial-report (token)    [{"course":"Clean Architecture","revenue":997,...},{"course":"Docker","revenue":497,...}] [200]
+DELETE /api/users/1 (token)                 Usuário deletado                     [200]
+log: {"level":"info","message":"LMS API rodando","port":3061}
+log: {"level":"info","message":"Processando pagamento","last4":"4444","amount":497}
+```
+
+**Projeto 3** (`python -W error::DeprecationWarning seed.py && PORT=5062 python app.py`)
+```
+seed: 3 usuários / 4 categorias / 10 tasks (sem DeprecationWarning)
+GET  / /health /tasks /tasks/1 /tasks/search?q=login /tasks/stats           200
+GET  /users /users/1 /users/1/tasks /reports/user/1 /categories            200
+GET  /reports/summary (sem token) 401  |  (token) 200
+POST /tasks 201 | PUT /tasks/11 200 | PUT /tasks/11 priority="x" 400 | DELETE /tasks/11 200
+POST /users 201 | PUT /users/4 200 | DELETE /users/4 (token) 200
+POST /categories 201 | PUT /categories/5 200 | DELETE /categories/5 (sem token) 401 | (token) 200
+POST /login (joao@email.com / 1234) 200
+```
+
+### Observações sobre o comportamento em stacks diferentes
+
+- **Monolito Python (P1)**: reestruturação completa em `src/`, com o maior volume de mudanças. A skill também criou uma migração no boot que re-hasheia senhas em texto puro de bancos antigos, para não quebrar instalações existentes.
+- **Node/Express (P2)**: a skill aplicou transformações específicas do ecossistema: wrapper Promise sobre o `sqlite3` de callbacks (P-09), `asyncHandler` para o error middleware e `crypto.scrypt` nativo para não adicionar dependências. Ela não acusou SQL Injection, corretamente, porque o código já usava placeholders `?`. Isso mostra que o catálogo não gera falso positivo só por existir SQL cru.
+- **Projeto parcialmente organizado (P3)**: a skill **manteve** `models/`, `routes/` e `services/`, criou só as camadas que faltavam (`controllers/`, `middlewares/`, `config/`), reaproveitou `is_overdue()` do model para eliminar a regra duplicada em 6 lugares e removeu dependências não usadas (`marshmallow`, `requests`).
+- **Ajuste de severidade justificado**: no P2, a skill subiu a "aprovação de pagamento por prefixo do cartão" para CRITICAL (caminho de pagamento) e desceu a "porta fixa" para MEDIUM, explicando o motivo no relatório, como o catálogo pede.
+- **Iteração na skill**: na primeira execução, o Summary do relatório do P3 veio com contagem trocada (HIGH 5 / LOW 4 em vez de 4 / 5). Isso foi pego na revisão humana da Fase 2 e corrigido antes da Fase 3. A skill ganhou uma **autoverificação obrigatória das contagens** (grep dos títulos por severidade) antes de salvar o relatório.
+- **Limites conhecidos**: rotas de negócio públicas (ex.: `DELETE /tasks/<id>`, `POST /pedidos`) continuam sem autenticação, para não quebrar clientes; isso fica registrado como recomendação nos relatórios. O gateway de pagamento do P2 continua sendo um sandbox (cartões com "4" aprovados), agora isolado atrás de uma interface substituível.
 
 ---
 
@@ -160,7 +319,7 @@ Os anti-patterns saíram da análise manual, generalizados para qualquer stack:
 ### Pré-requisitos
 
 - [Claude Code](https://docs.anthropic.com/en/docs/claude-code/overview) instalado e autenticado (`claude --version`)
-- Python 3.10+ (projetos 1 e 3) e Node.js 18+ com npm (projeto 2)
+- Python 3.10+ (projetos 1 e 3) e Node.js 20.12+ com npm (projeto 2)
 - `curl` e `lsof` (usados pela validação da Fase 3)
 
 ### Executar a skill
