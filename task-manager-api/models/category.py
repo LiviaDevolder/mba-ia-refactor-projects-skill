@@ -1,25 +1,21 @@
 from database import db
-from utils.constants import DEFAULT_COLOR
-from utils.dates import utcnow
-
+from datetime import datetime
 
 class Category(db.Model):
-    __tablename__ = "categories"
+    __tablename__ = 'categories'
 
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(100), nullable=False)
     description = db.Column(db.String(300), nullable=True)
-    color = db.Column(db.String(7), default=DEFAULT_COLOR)
-    created_at = db.Column(db.DateTime, default=utcnow)
-
-    # Sem delete cascade: ao excluir a categoria, o ORM desassocia as tasks (category_id = NULL).
-    tasks = db.relationship("Task", back_populates="category")
+    color = db.Column(db.String(7), default='#000000')
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
     def to_dict(self):
-        return {
-            "id": self.id,
-            "name": self.name,
-            "description": self.description,
-            "color": self.color,
-            "created_at": str(self.created_at),
+        d = {
+            'id': self.id,
+            'name': self.name,
+            'description': self.description,
+            'color': self.color,
+            'created_at': str(self.created_at),
         }
+        return d
