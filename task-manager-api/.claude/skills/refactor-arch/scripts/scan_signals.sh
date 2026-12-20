@@ -56,7 +56,7 @@ $(echo "$ok" | sed 's/^/   /' | cut -c1-200)
 
 # AP-01 — segredo literal atribuído (exclui leitura de env)
 scan AP-01 "Credencial/segredo literal" 1 \
-  "(secret|passw(or)?d|senha|pass|pwd|api_?key|token|gateway_?key|private_?key)[a-zA-Z_]*[\"'\]]*[[:space:]]*[:=][[:space:]]*[\"'][^\"'[:space:]]{4,}[\"']|pk_live_|sk_live_|AKIA[0-9A-Z]{12}" -i
+  "(secret|passw(or)?d|senha|pass|pwd|api_?key|token|gateway_?key|private_?key)[a-zA-Z_]*[]\"']*[[:space:]]*[:=][[:space:]]*[\"'][^\"'[:space:]]{4,}[\"']|pk_live_|sk_live_|AKIA[0-9A-Z]{12}" -i
 # AP-02 — SQL montado por concatenação/interpolação
 scan AP-02 "SQL concatenado/interpolado" 1 \
   "(SELECT|INSERT|UPDATE|DELETE)[^\"'\`]*[\"'][[:space:]]*\+|\+[[:space:]]*[\"'][^\"']*(WHERE|AND|OR|VALUES|SET|LIKE)[[:space:]]|f[\"'][^\"']*(SELECT|INSERT|UPDATE|DELETE)[^\"']*\{|\`[^\`]*(SELECT|INSERT|UPDATE|DELETE)[^\`]*\\$\{|execute\([^,)]*%[[:space:]]" -i
