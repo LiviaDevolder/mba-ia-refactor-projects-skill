@@ -24,3 +24,6 @@ STATUS_PEDIDO_VALIDOS = [
 
 # Faixas de desconto do relatório: (faturamento mínimo exclusivo, taxa), da maior para a menor.
 FAIXAS_DESCONTO = ((10_000, 0.10), (5_000, 0.05), (1_000, 0.02))
+
+# Maior inteiro aceito pelo SQLite como parâmetro (64 bits com sinal).
+SQLITE_INT_MAX = 2**63 - 1

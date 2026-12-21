@@ -3,8 +3,8 @@ const { NotFoundError, PaymentDeniedError } = require('../utils/errors');
 const { PAYMENT_STATUS } = require('../utils/constants');
 
 class CheckoutController {
-    constructor({ db, users, courses, enrollments, payments, auditLogs, paymentGateway, passwordHasher, cache }) {
-        Object.assign(this, { db, users, courses, enrollments, payments, auditLogs, paymentGateway, passwordHasher, cache });
+    constructor({ db, users, courses, enrollments, payments, auditLogs, paymentGateway, passwordHasher }) {
+        Object.assign(this, { db, users, courses, enrollments, payments, auditLogs, paymentGateway, passwordHasher });
     }
 
     async checkout(body) {
@@ -17,15 +17,14 @@ class CheckoutController {
         if (status !== PAYMENT_STATUS.PAID) throw new PaymentDeniedError('Pagamento recusado');
 
         // Usuário + matrícula + pagamento + auditoria: tudo ou nada.
-        const { userId, enrollmentId } = await this.db.transaction(async () => {
+        const enrollmentId = await this.db.transaction(async () => {
             const userId = await this.#findOrCreateUser(input);
             const enrollmentId = await this.enrollments.create({ userId, courseId: course.id });
             await this.payments.create({ enrollmentId, amount: course.price, status });
             await this.auditLogs.record(`Checkout curso ${course.id} por ${userId}`);
-            return { userId, enrollmentId };
+            return enrollmentId;
         });
 
-        this.cache.set(`last_checkout_${userId}`, course.title);
         return { msg: 'Sucesso', enrollment_id: enrollmentId };
     }
 

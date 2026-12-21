@@ -1,4 +1,5 @@
 """Acesso a dados de produtos (SQL parametrizado)."""
+from src.utils.constants import SQLITE_INT_MAX
 
 _CAMPOS = ("id", "nome", "descricao", "preco", "estoque", "categoria", "ativo", "criado_em")
 
@@ -16,6 +17,8 @@ class ProdutoModel:
         return [produto_to_dict(row) for row in rows]
 
     def find_by_id(self, produto_id):
+        if produto_id > SQLITE_INT_MAX:  # fora do alcance de um id do SQLite: não existe
+            return None
         row = self.db.execute("SELECT * FROM produtos WHERE id = ?", (produto_id,)).fetchone()
         return produto_to_dict(row) if row else None
 

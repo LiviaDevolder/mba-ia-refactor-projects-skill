@@ -11,7 +11,7 @@ export ADMIN_TOKEN=dev-admin-token-troque-me   # necessário para /admin/* e /re
 .venv/bin/python app.py
 ```
 
-A aplicação sobe em `http://127.0.0.1:5000` (configurável por `HOST`/`PORT`). O banco SQLite (`loja.db`, configurável por `DATABASE_PATH`) é criado automaticamente no primeiro boot, com produtos e usuários de exemplo (senhas gravadas como hash; login de exemplo: `admin@loja.com` / `admin123`). Todas as variáveis estão documentadas em `.env.example`.
+A aplicação sobe em `http://127.0.0.1:5000` (configurável por `HOST`/`PORT`). O banco SQLite (`loja.db`, configurável por `DATABASE_PATH`) é criado automaticamente no primeiro boot, com produtos e usuários de exemplo (senhas gravadas como hash; login de exemplo: `admin@loja.com` / `admin123`). As variáveis estão documentadas em `.env.example`; copie para `.env` e elas são carregadas no boot.
 
 Rotas administrativas exigem o header `X-Admin-Token: <ADMIN_TOKEN>` (ou `Authorization: Bearer <ADMIN_TOKEN>`): sem token → 401, token errado → 403.
 

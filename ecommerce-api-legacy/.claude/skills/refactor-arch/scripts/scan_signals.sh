@@ -6,6 +6,7 @@
 # Os sinais são heurísticos: um acerto é uma linha para inspecionar, não um finding confirmado.
 # Falso positivo legítimo (ex.: SQL montado só com placeholders, senha de exemplo do seed): marque a linha com um
 # comentário "scan-ok: <motivo>" (# em Python, // em JS). A linha sai da contagem, mas é listada à parte para revisão.
+# O total soma sinais, não linhas: a mesma linha pode contar em mais de um anti-pattern (ex.: .query.get( em AP-13 e AP-16).
 set -u
 
 dir="."
@@ -34,9 +35,10 @@ total=0
 scan() {  # scan <ID> <rótulo> <bloqueante 0/1> <grep -E pattern> [-i]
   local id="$1" label="$2" block="$3" pattern="$4" flags="-nE"
   [ "${5:-}" = "-i" ] && flags="-niE"
+  # -0: caminhos com espaço; -H: sempre imprime o nome do arquivo, mesmo quando só há um
   # shellcheck disable=SC2086
   local raw hits ok
-  raw=$(echo "$files" | xargs grep $flags -- "$pattern" 2>/dev/null | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(#|//)' )
+  raw=$(printf '%s\n' "$files" | tr '\n' '\0' | xargs -0 grep -H $flags -- "$pattern" 2>/dev/null | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(#|//)' )
   hits=$(echo "$raw" | grep -v 'scan-ok:' | grep -v '^$')
   ok=$(echo "$raw" | grep 'scan-ok:')
   if [ -n "$ok" ]; then

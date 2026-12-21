@@ -22,7 +22,7 @@ def require_admin(view):
         provided = _provided_token()
         if not provided:
             raise UnauthorizedError('Autenticação de administrador requerida')
-        if not expected or not hmac.compare_digest(provided, expected):
+        if not expected or not hmac.compare_digest(provided.encode(), expected.encode()):
             raise ForbiddenError('Acesso negado')
         return view(*args, **kwargs)
     return wrapper

@@ -25,7 +25,7 @@ Antes de escrever a skill, li o código dos três projetos linha a linha. A tabe
 
 | # | Severidade | Problema | Local | Por que é relevante |
 |---|---|---|---|---|
-| 1 | CRITICAL | **SQL Injection** em praticamente todas as queries (concatenação de strings com dados do request) | `models.py:28, 47-50, 57-61, 68, 92, 109-111, 126-129, 140-166, 174, 188-192, 220-224, 279-281, 289-297` | O login (`models.py:109-111`) é burlável com `' OR '1'='1`; a busca permite ler/apagar qualquer tabela |
+| 1 | CRITICAL | **SQL Injection** em praticamente todas as queries (concatenação de strings com dados do request) | `models.py:28, 47-50, 57-61, 68, 92, 109-111, 126-129, 140-166, 174, 188-192, 220-224, 279-281, 289-297` | O login (`models.py:109-111`) é burlável com `' OR '1'='1`; a busca permite ler qualquer tabela via `UNION` (o `sqlite3` recusa múltiplos comandos, então não dá para apagar por ela) |
 | 2 | CRITICAL | **Endpoints administrativos sem autenticação**: `/admin/reset-db` apaga todas as tabelas e `/admin/query` executa SQL arbitrário vindo do body | `app.py:47-57`, `app.py:59-78` | Qualquer cliente anônimo destrói ou exfiltra o banco inteiro |
 | 3 | CRITICAL | **Credenciais hardcoded e expostas**: `SECRET_KEY` literal e devolvida pelo `/health` junto com `db_path` e `debug` | `app.py:7`, `controllers.py:285-289` | O segredo de assinatura vaza no código e numa resposta pública |
 | 4 | CRITICAL | **Senhas em texto puro**, comparadas no SQL e devolvidas em `GET /usuarios` e `GET /usuarios/<id>` | `database.py:75-79`, `models.py:83, 99, 109-111, 126-129` | Vazamento de todas as senhas por um GET sem autenticação |
@@ -176,7 +176,23 @@ Para provar que a skill funciona **sem depender do contexto em que foi escrita**
 2. **parou** em `Proceed with refactoring (Phase 3)? [y/n]` sem tocar em nenhum arquivo do projeto (conferido com `git status`);
 3. depois do `y` humano, tirou uma baseline do app original, refatorou, subiu o app, chamou os endpoints, comparou com a baseline e rodou `scan_signals.sh --strict`.
 
-Houve **duas execuções completas**. A 1ª (commit `c5356d2`) revelou o erro de contagem que motivou os scripts. A skill foi melhorada (v2), o código dos 3 projetos voltou ao estado legado (commit `146e202`) e tudo foi executado de novo. **Os relatórios e o código deste repositório são da 2ª execução.** Depois, validei os 3 apps **de forma independente** (fora das sessões), com banco novo e porta livre (logs abaixo).
+Houve **duas execuções completas**. A 1ª (commit `c5356d2`) revelou o erro de contagem que motivou os scripts. A skill foi melhorada (v2), o código dos 3 projetos voltou ao estado legado (commit `146e202`) e tudo foi executado de novo. Depois, validei os 3 apps **de forma independente** (fora das sessões), com banco novo e porta livre (logs abaixo).
+
+**O repositório contém a saída da 2ª execução mais as correções de um code review.** A saída pura da skill está no commit `878fcd0`. Em seguida, outra sessão isolada revisou tudo, e as correções foram feitas fora da skill (seção seguinte).
+
+### Correções após o code review
+
+O review não achou problemas críticos, mas achou casos que a validação da Fase 3 não cobria:
+
+| Onde | O que foi corrigido |
+|---|---|
+| P1 | `.env` passa a ser carregado; IDs acima de 64 bits davam 500; preço `NaN`/`Infinity` era aceito; `/admin/query` não lê mais a coluna `senha` (volta `null`) |
+| P2 | Erros 4xx do Express (413, 415, URL malformada) viravam 500; leituras podiam ver dados de uma transação ainda aberta; cache que nunca era lido foi removido |
+| P3 | Com SMTP ligado, `POST /tasks` gravava a task e respondia 500 por causa do acento no assunto; token admin com acento dava 500; tipos errados no body davam 500; dependências sem uso foram removidas |
+| Relatórios | Um finding HIGH falso saiu do relatório 3 (19 → 18). Cada relatório tem uma seção "Errata" |
+| Skill | Exemplos do playbook (405 virava 500; token não ASCII), regra para mudanças de integridade, separação entre "deprecated" e "idioma antigo", e o `scan_signals.sh`, que aprovava em silêncio projetos em caminhos com espaço |
+
+A skill corrigida **não** foi executada de novo nos 3 projetos: os relatórios vieram da versão do commit `878fcd0`.
 
 ### Resumo das auditorias
 
@@ -184,13 +200,13 @@ Houve **duas execuções completas**. A 1ª (commit `c5356d2`) revelou o erro de
 |---|---|---|---|---|---|---|---|---|
 | 1 — code-smells-project | Python + Flask 3.1.1 (SQLite cru) | Monolítica / flat | 4 / ~780 | 6 | 6 | 4 | 4 | **20** |
 | 2 — ecommerce-api-legacy | Node.js + Express 4.18 (SQLite em memória) | God Class | 3 / ~180 | 5 | 6 | 5 | 4 | **20** |
-| 3 — task-manager-api | Python + Flask 3.0.0 (Flask-SQLAlchemy) | Parcialmente em camadas | 15 / ~1158 | 4 | 5 | 6 | 4 | **19** |
+| 3 — task-manager-api | Python + Flask 3.0.0 (Flask-SQLAlchemy) | Parcialmente em camadas | 15 / ~1158 | 4 | 4 | 6 | 4 | **18** |
 
 Relatórios completos: [`reports/audit-project-1.md`](reports/audit-project-1.md), [`reports/audit-project-2.md`](reports/audit-project-2.md), [`reports/audit-project-3.md`](reports/audit-project-3.md). Os três passam no `check_report.sh`.
 
 **Cobertura da análise manual:** os principais problemas da seção A foram todos encontrados pela skill (SQL Injection, credenciais, endpoints admin sem auth, senhas inseguras, God Class/File, transações, N+1, error handling, validação, magic numbers, prints, código morto), bem acima do mínimo de 5 por projeto.
 
-**APIs deprecated:** projeto 3: `datetime.utcnow()`, `Model.query.get()` e `type(x) == list` (#13); projeto 2: API só de callbacks do `sqlite3` em vez de async/await (#16); projeto 1: a skill declarou explicitamente "nenhuma API deprecated encontrada para Python 3.x + Flask 3.1.1".
+**APIs deprecated:** projeto 3: `datetime.utcnow()` (deprecated) e `Model.query.get()` (legada no SQLAlchemy 2.x), no finding #12; projetos 1 e 2: nenhuma. Callbacks do `sqlite3` (projeto 2, #16) e `type(x) == list` (projeto 3) aparecem nos relatórios como idiomas antigos, não como deprecated.
 
 ### Antes × depois
 
@@ -224,7 +240,7 @@ src/utils.js  (config+estado)  src/config/index.js         variáveis de ambient
                                src/models/                 user, course, enrollment, payment, auditLog, report (1 JOIN)
                                src/controllers/            checkout, report, user
                                src/routes/                 checkout, admin, user (camada View)
-                               src/services/               paymentGateway (simulado, injetável), passwordHasher (scrypt), cache, logger
+                               src/services/               paymentGateway (simulado, injetável), passwordHasher (scrypt), logger
                                src/middlewares/            auth (requireAdmin), errorHandler, asyncHandler
                                src/utils/                  constants, errors, validators
 ```
@@ -247,9 +263,9 @@ seed.py                        middlewares/                error_handler, auth (
 
 | Projeto | Mudança |
 |---|---|
-| 1 | `senha` removida de `GET /usuarios*`; `secret_key`/`db_path`/`debug` removidos do `/health`; `/admin/reset-db`, `/admin/query` e `/relatorios/vendas` exigem `X-Admin-Token` (401 sem token, 403 com token errado); `/admin/query` aceita só um `SELECT`; login com SQL injection: 200 → 401; entradas inválidas: 500 → 400 |
-| 2 | `GET /api/admin/financial-report` e `DELETE /api/users/:id` exigem `X-Admin-Token` (o `api.http` foi atualizado); o DELETE apaga matrículas e pagamentos em cascata numa transação (mensagem passa a ser "Usuário deletado"); checkout recusado não grava mais o usuário; o cartão não vai mais para o log (só os 4 últimos dígitos); entradas que derrubavam o processo agora voltam 400 |
-| 3 | `password` removido das respostas de usuário e do login; `token` do login agora é assinado (itsdangerous); `/reports/*`, `DELETE /users/<id>` e `DELETE /categories/<id>` exigem admin; `priority` inválida: 500 → 400 |
+| 1 | `senha` removida de `GET /usuarios*`; `secret_key`/`db_path`/`debug` removidos do `/health`; `/admin/reset-db`, `/admin/query` e `/relatorios/vendas` exigem `X-Admin-Token` (401 sem token, 403 com token errado); `/admin/query` aceita só um `SELECT`; login com SQL injection: 200 → 401; entradas inválidas: 500 → 400. **Entradas antes aceitas:** `PUT /pedidos/<id>/status` de pedido inexistente 200 → 404; `POST /usuarios` com e-mail repetido 201 → 409 ou sem formato válido 201 → 400; `PUT /produtos/<id>` com categoria inválida ou nome curto 200 → 400; pedido com quantidade ≤ 0 ou decimal e produto com estoque decimal ou acima de 64 bits 201 → 400 |
+| 2 | `GET /api/admin/financial-report` e `DELETE /api/users/:id` exigem `X-Admin-Token` (o `api.http` foi atualizado); o DELETE apaga matrículas e pagamentos em cascata numa transação (mensagem passa a ser "Usuário deletado"); checkout recusado não grava mais o usuário; o cartão não vai mais para o log (só os 4 últimos dígitos); entradas que derrubavam o processo agora voltam 400. **Entradas antes aceitas:** `DELETE /api/users/abc` 200 → 400; checkout de usuário existente com `pwd` numérico 200 → 400 |
+| 3 | `password` removido das respostas de usuário e do login; `token` do login agora é assinado (itsdangerous); `/reports/*`, `DELETE /users/<id>` e `DELETE /categories/<id>` exigem admin; `priority` e outros campos com tipo errado: 500 → 400; `POST /tasks` com `user_id` envia e-mail de notificação se `SMTP_HOST` estiver definido (o legado nunca enviava; falha de envio só vai para o log). **Entradas antes aceitas:** `PUT /users/<id>` com `name` vazio 200 → 400; `priority` decimal (ex.: 2.5) 201 → 400 |
 
 ### Checklist de validação
 
@@ -262,7 +278,7 @@ seed.py                        middlewares/                error_handler, auth (
 | **Fase 2** — Relatório segue o template | ✅ (`check_report.sh` OK) | ✅ (`check_report.sh` OK) | ✅ (`check_report.sh` OK) |
 | Cada finding tem arquivo e linhas exatos | ✅ | ✅ | ✅ |
 | Findings ordenados por severidade | ✅ | ✅ | ✅ |
-| Mínimo de 5 findings | ✅ 20 | ✅ 20 | ✅ 19 |
+| Mínimo de 5 findings | ✅ 20 | ✅ 20 | ✅ 18 |
 | Detecção de APIs deprecated (se aplicável) | ✅ (nenhuma, declarado) | ✅ | ✅ |
 | Skill pausa e pede confirmação antes da Fase 3 | ✅ | ✅ | ✅ |
 | **Fase 3** — Estrutura de diretórios segue MVC | ✅ | ✅ | ✅ |
@@ -274,7 +290,7 @@ seed.py                        middlewares/                error_handler, auth (
 | Entry point claro | ✅ `app.py` | ✅ `src/server.js` | ✅ `app.py` |
 | Aplicação inicia sem erros | ✅ | ✅ | ✅ |
 | Endpoints originais respondem corretamente | ✅ | ✅ | ✅ |
-| `scan_signals.sh --strict` sem sinais bloqueantes | ✅ 0 (2 `scan-ok`) | ✅ 0 | ✅ 0 |
+| `scan_signals.sh --strict` sem sinais bloqueantes | ✅ 0 (3 `scan-ok`) | ✅ 0 | ✅ 0 |
 
 ### Logs das aplicações rodando após a refatoração
 
@@ -332,6 +348,8 @@ tracebacks no log: 0
 - **Ajuste de severidade justificado**: no P1, a exposição de senhas subiu de HIGH para CRITICAL por estar num endpoint público; no P2, o log do cartão subiu para CRITICAL (dado de pagamento). O motivo está escrito no relatório, como o catálogo pede.
 - **Limites conhecidos** (registrados como ⚠ nos resumos da Fase 3):
   - rotas de negócio públicas (ex.: `DELETE /tasks/<id>`, `POST /pedidos`) continuam sem autenticação, para não quebrar clientes, e ficam como recomendação;
+  - no P3, **qualquer pessoa ainda pode assumir uma conta**: `PUT /users/<id>` é público, como no legado, e aceita trocar senha e `role`. O token do login é assinado, mas nenhuma rota o exige. As rotas administrativas não são afetadas, porque usam o `ADMIN_TOKEN`;
+  - no P1, dois cadastros simultâneos com o mesmo e-mail ainda podem passar, porque a tabela não tem `UNIQUE`;
   - o gateway de pagamento do P2 continua simulado (cartões com "4" aprovados), agora isolado atrás de uma interface injetável;
   - o CORS continua configurável, com `*` como padrão de desenvolvimento.
 
@@ -368,7 +386,14 @@ O argumento é opcional. Sem ele (`claude "/refactor-arch"`), o relatório é sa
 
 Fluxo: a skill imprime a **Fase 1**, imprime e salva o relatório da **Fase 2** e pergunta `Proceed with refactoring (Phase 3)? [y/n]`. Responda `y` para refatorar e validar.
 
-> Para rodar de novo sobre o código **original** (legado), restaure o estado anterior à refatoração, que já contém a skill v2: `git checkout 146e202 -- <projeto>/` (ex.: `git checkout 146e202 -- code-smells-project/`).
+Para rodar de novo sobre o código **original** (legado), restaure o projeto e mantenha a versão atual da skill:
+
+```bash
+git restore --source=146e202 --staged --worktree -- code-smells-project/
+git restore --source=main --staged --worktree -- code-smells-project/.claude/
+```
+
+Use `git restore`, e não `git checkout 146e202 -- <projeto>/`: o `checkout` deixaria os arquivos refatorados misturados com os legados.
 
 Os scripts da skill também podem ser rodados à mão, de dentro da pasta de um projeto:
 
@@ -380,24 +405,45 @@ bash .claude/skills/refactor-arch/scripts/check_report.sh ../reports/audit-proje
 
 ### Validar manualmente que a refatoração funcionou
 
-Ver a seção "Como rodar" do README de cada projeto. Resumo:
+Ver a seção "Como rodar" do README de cada projeto. Cada servidor ocupa o terminal: suba em um e rode os `curl` em outro. Todos os `cd` partem da raiz do repositório.
 
+**Projeto 1**
 ```bash
-# Projeto 1
+# terminal 1
 cd code-smells-project && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 ADMIN_TOKEN=dev-token PORT=5055 .venv/bin/python app.py
-curl localhost:5055/health && curl localhost:5055/produtos
+```
+```bash
+# terminal 2
+curl localhost:5055/health
+curl localhost:5055/produtos
 curl -H 'X-Admin-Token: dev-token' localhost:5055/relatorios/vendas
+```
 
-# Projeto 2
-cd ecommerce-api-legacy && npm install && PORT=3000 npm start
-curl -X POST localhost:3000/api/checkout -H 'Content-Type: application/json' \
+**Projeto 2**
+```bash
+# terminal 1
+cd ecommerce-api-legacy && npm install
+ADMIN_TOKEN=dev-token PORT=3055 npm start
+```
+```bash
+# terminal 2
+curl -X POST localhost:3055/api/checkout -H 'Content-Type: application/json' \
   -d '{"usr":"Ana","eml":"ana@x.com","pwd":"segredo","c_id":2,"card":"4111222233334444"}'
+curl -H 'X-Admin-Token: dev-token' localhost:3055/api/admin/financial-report
+```
 
-# Projeto 3
+**Projeto 3**
+```bash
+# terminal 1
 cd task-manager-api && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-.venv/bin/python seed.py && ADMIN_TOKEN=dev-token PORT=5055 .venv/bin/python app.py
-curl localhost:5055/tasks && curl -H 'X-Admin-Token: dev-token' localhost:5055/reports/summary
+.venv/bin/python seed.py
+ADMIN_TOKEN=dev-token PORT=5056 .venv/bin/python app.py
+```
+```bash
+# terminal 2
+curl localhost:5056/tasks
+curl -H 'X-Admin-Token: dev-token' localhost:5056/reports/summary
 ```
 
 > No macOS use outra porta que não a 5000 (AirPlay Receiver).

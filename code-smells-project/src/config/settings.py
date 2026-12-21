@@ -2,6 +2,10 @@
 import os
 import secrets
 
+from dotenv import load_dotenv
+
+load_dotenv()
+
 
 def _env_bool(name, default):
     return os.environ.get(name, str(default)).strip().lower() in ("1", "true", "yes", "on")

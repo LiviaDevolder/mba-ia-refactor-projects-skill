@@ -1,4 +1,5 @@
 """Validação de entrada centralizada (create e update usam as mesmas regras)."""
+import math
 import re
 
 from src.utils.constants import (
@@ -6,6 +7,7 @@ from src.utils.constants import (
     CATEGORIAS_VALIDAS,
     NOME_PRODUTO_MAX,
     NOME_PRODUTO_MIN,
+    SQLITE_INT_MAX,
     STATUS_PEDIDO_VALIDOS,
 )
 from src.utils.errors import ValidationError
@@ -13,20 +15,29 @@ from src.utils.errors import ValidationError
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
-def _is_number(value):
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
+def _as_finite_float(value):
+    """float finito, ou None para não numéricos, NaN, Infinity e valores grandes demais."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    return number if math.isfinite(number) else None
 
 
 def _is_int(value):
-    return isinstance(value, int) and not isinstance(value, bool)
+    """Inteiro que cabe na coluna INTEGER (64 bits) do SQLite."""
+    return isinstance(value, int) and not isinstance(value, bool) and abs(value) <= SQLITE_INT_MAX
 
 
 def _as_id(value):
     """Aceita inteiro ou string numérica (o contrato original aceitava ambos)."""
     if _is_int(value):
         return value
-    if isinstance(value, str) and value.strip().isdigit():
-        return int(value.strip())
+    if isinstance(value, str) and value.strip().isdecimal():
+        number = int(value.strip()) if len(value.strip()) <= 19 else None
+        return number if _is_int(number) else None
     return None
 
 
@@ -48,7 +59,7 @@ def validate_produto(payload):
 
     nome = dados["nome"]
     descricao = dados.get("descricao", "")
-    preco = dados["preco"]
+    preco = _as_finite_float(dados["preco"])
     estoque = dados["estoque"]
     categoria = dados.get("categoria", CATEGORIA_PADRAO)
 
@@ -56,7 +67,7 @@ def validate_produto(payload):
         raise ValidationError("Nome inválido")
     if not isinstance(descricao, str):
         raise ValidationError("Descrição inválida")
-    if not _is_number(preco):
+    if preco is None:
         raise ValidationError("Preço inválido")
     if not _is_int(estoque):
         raise ValidationError("Estoque inválido")

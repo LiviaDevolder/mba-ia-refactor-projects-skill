@@ -13,7 +13,6 @@ const ReportModel = require('./models/reportModel');
 
 const passwordHasher = require('./services/passwordHasher');
 const SimulatedPaymentGateway = require('./services/paymentGateway');
-const InMemoryCache = require('./services/cache');
 const { createLogger } = require('./services/logger');
 
 const CheckoutController = require('./controllers/checkoutController');
@@ -41,10 +40,9 @@ async function createApp(config = loadConfig()) {
     const reports = new ReportModel(db);
 
     const paymentGateway = new SimulatedPaymentGateway({ apiKey: config.paymentGatewayKey, logger });
-    const cache = new InMemoryCache();
 
     const checkoutController = new CheckoutController({
-        db, users, courses, enrollments, payments, auditLogs, paymentGateway, passwordHasher, cache,
+        db, users, courses, enrollments, payments, auditLogs, paymentGateway, passwordHasher,
     });
     const reportController = new ReportController({ reports });
     const userController = new UserController({ db, users });

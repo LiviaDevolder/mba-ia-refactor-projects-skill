@@ -96,6 +96,7 @@ O cliente da API não pode perceber a refatoração, **exceto** pelas mudanças 
 | Senha em texto puro / MD5 | Hash forte (Werkzeug `generate_password_hash` / `crypto.scrypt`); seeds gravam hash da mesma senha de exemplo |
 | Erro interno | 500 com mensagem genérica no formato do projeto, detalhe só no log |
 | Entrada inválida que antes gerava 500 (ex.: body vazio, tipo errado) | 400 com mensagem de validação |
+| Entrada inválida que antes era aceita e gravava dado incoerente (ex.: quantidade negativa, e-mail duplicado, atualização de id inexistente) | 400/404/409, desde que cada caso seja listado em "Contract changes" |
 | Token falso (`fake-jwt-token-<id>`) | Token assinado (itsdangerous/JWT/HMAC) no **mesmo campo** da resposta |
 | Exclusão que deixava órfãos | Exclusão em cascata dentro de transação |
 | Debug ligado / bind fixo | Lidos da config (`DEBUG=false` por padrão, `HOST`, `PORT`) |

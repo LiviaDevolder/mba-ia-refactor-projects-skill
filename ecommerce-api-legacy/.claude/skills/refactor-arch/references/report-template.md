@@ -62,7 +62,8 @@ Total: <N> findings
 <árvore alvo resumida>
 ```
 
-Phase 2 complete. Proceed with refactoring (Phase 3)? [y/n]
+Phase 2 complete. Report saved to <caminho>.
+Proceed with refactoring (Phase 3)? [y/n]
 ````
 
 ## Exemplo de finding bem escrito

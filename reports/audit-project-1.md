@@ -17,7 +17,7 @@ CRITICAL: 6 | HIGH: 6 | MEDIUM: 4 | LOW: 4
 ### #1 [CRITICAL] SQL Injection (AP-02)
 File: models.py:28, models.py:47-50, models.py:57-61, models.py:68, models.py:92, models.py:109-111, models.py:126-129, models.py:140, models.py:148-151, models.py:155, models.py:157-166, models.py:174, models.py:188, models.py:192, models.py:220, models.py:224, models.py:279-281, models.py:289-299
 Description: Praticamente todo acesso a dados monta SQL por concatenação com valores vindos do request, ex.: "SELECT * FROM usuarios WHERE email = '" + email + "' AND senha = '" + senha + "'" (login), "INSERT INTO produtos ... VALUES ('" + nome + "', ..." e a busca "nome LIKE '%" + termo + "%'" com termo de `?q=`. Inclui o caminho de autenticação (login).
-Impact: Login bypass com `' OR '1'='1' --`, leitura de qualquer tabela (UNION), alteração/destruição de dados; strings com apóstrofo legítimo (ex.: "Monitor 27''") quebram as queries com 500.
+Impact: Login bypass com `' OR '1'='1' --`, leitura de qualquer tabela (UNION), alteração/destruição de dados; strings com um apóstrofo legítimo (ex.: "Copo d'água") quebram as queries com 500.
 Recommendation: Usar queries parametrizadas com placeholders `?` e tupla de parâmetros em todo o acesso a dados (P-02).
 
 ### #2 [CRITICAL] Endpoints administrativos destrutivos sem autenticação (AP-04)
@@ -145,6 +145,9 @@ Nenhuma API deprecated encontrada para Python 3.x + Flask 3.1.1 / sqlite3 (sem `
 | Arquivo:linha | API deprecated | Substituto moderno |
 |---|---|---|
 | — | — | — |
+
+## Errata (code review posterior à execução)
+No finding #1, o exemplo de string que quebra a query foi corrigido.
 
 ## Proposed MVC structure (preview da Fase 3)
 ```

@@ -175,13 +175,15 @@ Verifique o uso de APIs marcadas como deprecated **na versão detectada** e reco
 | SQLAlchemy 2.x / Flask-SQLAlchemy 3.x | `Model.query.get(id)` (legacy `Query.get`) | `db.session.get(Model, id)` |
 | SQLAlchemy 2.x | `Model.query.filter(...)` (API Query legada) | `db.session.execute(db.select(Model).where(...)).scalars()` (recomendado; `query` ainda funciona) |
 | Flask ≥ 2.3 | `@app.before_first_request`, `flask.json.JSONEncoder` | lógica em `create_app()` / `app.json` provider |
-| Python | `type(x) == list` | `isinstance(x, list)` |
+| Python *(idioma antigo, não deprecated)* | `type(x) == list` | `isinstance(x, list)` |
 | Node.js | `new Buffer(...)` | `Buffer.from(...)` / `Buffer.alloc(...)` |
 | Node.js | `url.parse()` | `new URL()` |
 | Express 4 → 5 | `res.send(status)`, `req.param()`, `app.del()` | `res.sendStatus()`, `req.params/query/body`, `app.delete()` |
 | Express | `body-parser` separado | `express.json()` / `express.urlencoded()` |
-| Node.js | APIs só de callback (`sqlite3` callbacks aninhados) | `util.promisify` / wrapper async-await |
-| JS | `var` | `const` / `let` |
+| Node.js *(idioma antigo, não deprecated)* | APIs só de callback (`sqlite3` callbacks aninhados) | `util.promisify` / wrapper async-await |
+| JS *(idioma antigo, não deprecated)* | `var` | `const` / `let` |
+
+No relatório, diga se a API é de fato deprecated/legada na versão usada ou só um idioma antigo; não apresente um idioma antigo como deprecated.
 
 **Sinais de detecção**: `grep -rn -E "utcnow\(|\.query\.get\(|new Buffer\(|url\.parse\(|before_first_request|req\.param\("`. Se houver `DeprecationWarning` no boot/seed, cite-o como evidência.
 

@@ -233,9 +233,10 @@ def register_error_handlers(app, error_key="erro"):          # mantenha a chave 
     @app.errorhandler(AppError)
     def handle_app_error(err):
         return jsonify({error_key: err.message, "sucesso": False}), err.status
-    @app.errorhandler(404)
-    def handle_404(_):
-        return jsonify({error_key: "Recurso não encontrado"}), 404
+    @app.errorhandler(HTTPException)                         # werkzeug.exceptions: 404, 405, 413, 415... mantêm o status
+    def handle_http(err):
+        message = "Recurso não encontrado" if err.code == 404 else err.description
+        return jsonify({error_key: message}), err.code
     @app.errorhandler(Exception)
     def handle_unexpected(err):
         app.logger.exception("Erro inesperado")
@@ -431,7 +432,7 @@ def require_admin(fn):
                    request.headers.get("Authorization", "").removeprefix("Bearer ").strip()
         if not provided:
             raise UnauthorizedError("Autenticação de administrador requerida")
-        if not expected or not hmac.compare_digest(provided, expected):
+        if not expected or not hmac.compare_digest(provided.encode(), expected.encode()):
             raise ForbiddenError("Acesso negado")
         return fn(*args, **kwargs)
     return wrapper

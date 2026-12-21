@@ -1,7 +1,7 @@
 """Acesso a dados de usuários. A senha nunca sai deste módulo em texto ou hash."""
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from src.utils.constants import TIPO_USUARIO_PADRAO
+from src.utils.constants import SQLITE_INT_MAX, TIPO_USUARIO_PADRAO
 
 
 def usuario_to_dict(row):
@@ -24,6 +24,8 @@ class UsuarioModel:
         return [usuario_to_dict(row) for row in rows]
 
     def find_by_id(self, usuario_id):
+        if usuario_id > SQLITE_INT_MAX:
+            return None
         row = self.db.execute("SELECT * FROM usuarios WHERE id = ?", (usuario_id,)).fetchone()
         return usuario_to_dict(row) if row else None
 

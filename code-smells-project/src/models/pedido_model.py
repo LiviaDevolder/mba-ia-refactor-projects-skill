@@ -1,5 +1,5 @@
 """Acesso a dados de pedidos e itens (transação na criação, JOIN na listagem)."""
-from src.utils.constants import STATUS_APROVADO, STATUS_CANCELADO, STATUS_PENDENTE
+from src.utils.constants import SQLITE_INT_MAX, STATUS_APROVADO, STATUS_CANCELADO, STATUS_PENDENTE
 from src.utils.errors import ValidationError
 
 _LISTAGEM_SQL = """
@@ -43,6 +43,8 @@ class PedidoModel:
         return pedido_id
 
     def list(self, usuario_id=None):
+        if usuario_id is not None and usuario_id > SQLITE_INT_MAX:
+            return []
         rows = self.db.execute(_LISTAGEM_SQL, (usuario_id, usuario_id)).fetchall()
         pedidos = {}
         for row in rows:
@@ -67,6 +69,8 @@ class PedidoModel:
         return list(pedidos.values())
 
     def exists(self, pedido_id):
+        if pedido_id > SQLITE_INT_MAX:
+            return False
         return self.db.execute("SELECT 1 FROM pedidos WHERE id = ?", (pedido_id,)).fetchone() is not None
 
     def update_status(self, pedido_id, novo_status):

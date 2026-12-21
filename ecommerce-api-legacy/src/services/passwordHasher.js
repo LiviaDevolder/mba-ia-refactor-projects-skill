@@ -11,14 +11,6 @@ const passwordHasher = Object.freeze({
         return `${salt}:${hash}`;
     },
 
-    verify(rawPassword, stored) {
-        const [salt, hash] = String(stored).split(':');
-        if (!salt || !hash) return false;
-        const candidate = crypto.scryptSync(rawPassword, salt, KEY_LENGTH);
-        const expected = Buffer.from(hash, 'hex');
-        return expected.length === candidate.length && crypto.timingSafeEqual(expected, candidate);
-    },
-
     // Usuários criados no checkout sem senha recebem uma senha aleatória (antes: "123456" fixo).
     randomPassword() {
         return crypto.randomBytes(18).toString('base64url');

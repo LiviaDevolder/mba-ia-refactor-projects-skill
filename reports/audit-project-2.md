@@ -142,7 +142,10 @@ Total: 20 findings
 ## Deprecated APIs
 | Arquivo:linha | API deprecated | Substituto moderno |
 |---|---|---|
-| src/AppManager.js:37, 40, 50, 54, 57, 83, 92, 104, 106, 133 | API só-callback do `sqlite3` (`db.get/run/all` com callback aninhado) | Wrapper Promise (`util.promisify`) + `async/await` |
+| src/AppManager.js:37, 40, 50, 54, 57, 83, 92, 104, 106, 133 | Nenhuma API formalmente deprecated. Idioma antigo: API só-callback do `sqlite3` (`db.get/run/all` com callback aninhado) | Wrapper Promise (`util.promisify`) + `async/await` |
+
+## Errata (code review posterior à execução)
+A tabela "Deprecated APIs" passou a dizer que callbacks do `sqlite3` são um idioma antigo, não uma API deprecated.
 
 ## Proposed MVC structure (preview da Fase 3)
 ```

@@ -38,7 +38,7 @@ src/
 ├── database/        # conexão (wrapper Promise + transações) e schema/seed
 ├── models/          # acesso a dados por entidade
 ├── controllers/     # regras de negócio (checkout, relatório, usuários)
-├── services/        # gateway de pagamento, hash de senha, cache, logger
+├── services/        # gateway de pagamento, hash de senha, logger
 ├── routes/          # camada HTTP (express.Router)
 ├── middlewares/     # auth admin, error handler, asyncHandler
 └── utils/           # constantes, erros de domínio, validadores

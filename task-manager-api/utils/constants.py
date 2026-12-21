@@ -29,3 +29,6 @@ RECENT_ACTIVITY_DAYS = 7
 
 DATE_FORMAT = '%Y-%m-%d'
 EMAIL_PATTERN = r'^[a-zA-Z0-9+_.-]+@[a-zA-Z0-9.-]+$'
+
+# Maior inteiro aceito pelo SQLite como parâmetro (64 bits com sinal).
+SQLITE_INT_MAX = 2**63 - 1
