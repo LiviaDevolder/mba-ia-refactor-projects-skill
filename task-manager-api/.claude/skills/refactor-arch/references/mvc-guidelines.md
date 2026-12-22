@@ -80,6 +80,8 @@ Aplique o mesmo mapeamento de camadas com a convenção da linguagem (ex.: Go: `
 
 O cliente da API não pode perceber a refatoração, **exceto** pelas mudanças de segurança abaixo. Toda mudança aplicada deve ser listada em "Contract changes" no resumo final.
 
+> **Regra de prioridade.** Preservar o contrato **nunca** justifica manter o impacto de um finding CRITICAL ou HIGH. Se eliminar o impacto exige mudar o contrato (exigir credencial, responder 401/403/409, soft delete), faça a mudança, escolhendo a **menor** que elimina o impacto, e liste-a em "Contract changes". Quem tem a credencial certa continua conseguindo usar todos os fluxos legítimos.
+
 **Preserve sempre**
 - Paths, métodos HTTP, nomes de campos de request (mesmo os ruins, ex.: `usr`, `eml`, `c_id` — renomeie só as variáveis internas).
 - Shape do JSON de sucesso e status codes de sucesso (200/201).
@@ -92,16 +94,51 @@ O cliente da API não pode perceber a refatoração, **exceto** pelas mudanças 
 | Situação | Comportamento novo |
 |---|---|
 | Campo sensível na resposta (`senha`, `password`, hash, `secret_key`, `db_path`) | Campo removido da resposta |
+| Escrita sem autorização (seção 3.1) | Mesmo path/método, exige a credencial da seção 3.1: sem credencial → 401, credencial sem permissão → 403 |
 | Endpoint administrativo/destrutivo (`/admin/*`, reset, SQL arbitrário, relatórios administrativos) | Mesmo path/método, protegido por `require_admin` (token `ADMIN_TOKEN` da config via header `X-Admin-Token` / `Authorization: Bearer`). Sem token → 401; token errado → 403. Endpoint de SQL arbitrário aceita só um único `SELECT` (escritas → 400) |
 | Senha em texto puro / MD5 | Hash forte (Werkzeug `generate_password_hash` / `crypto.scrypt`); seeds gravam hash da mesma senha de exemplo |
 | Erro interno | 500 com mensagem genérica no formato do projeto, detalhe só no log |
 | Entrada inválida que antes gerava 500 (ex.: body vazio, tipo errado) | 400 com mensagem de validação |
 | Entrada inválida que antes era aceita e gravava dado incoerente (ex.: quantidade negativa, e-mail duplicado, atualização de id inexistente) | 400/404/409, desde que cada caso seja listado em "Contract changes" |
-| Token falso (`fake-jwt-token-<id>`) | Token assinado (itsdangerous/JWT/HMAC) no **mesmo campo** da resposta |
-| Exclusão que deixava órfãos | Exclusão em cascata dentro de transação |
+| Token falso (`fake-jwt-token-<id>`) | Token assinado com expiração (itsdangerous/JWT/HMAC) no **mesmo campo** da resposta, e verificado pelas rotas da seção 3.1 |
+| Login que não emite credencial | Acrescenta o campo `token` à resposta de sucesso (campo novo não quebra clientes) |
+| Simulação de segurança em produção (pagamento aprovado por regra trivial) | Seção 3.3: só com configuração explícita de desenvolvimento; sem ela, falha fechada |
+| Exclusão que deixava órfãos | Tratamento de dependentes da seção 3.2 (cascata, soft delete ou 409), em transação |
 | Debug ligado / bind fixo | Lidos da config (`DEBUG=false` por padrão, `HOST`, `PORT`) |
 
-Não adicione autenticação a endpoints públicos de negócio que não eram administrativos (isso quebraria clientes); registre como recomendação no relatório.
+### 3.1 Autorização por tipo de operação
+
+Classifique **cada** endpoint do inventário numa linha desta tabela e aplique a credencial correspondente. Não adicione credencial a leituras públicas.
+
+| Operação | Quem pode | Credencial |
+|---|---|---|
+| Leitura pública não sensível (catálogo, listagens que já eram públicas, sempre sem campos sensíveis) | Qualquer cliente | nenhuma |
+| Cadastro de conta e login | Qualquer cliente | nenhuma (campos de privilégio no cadastro, ex.: `role`, só são aceitos de admin; de outros → 403) |
+| Alterar ou apagar a própria conta (nome, e-mail, **senha**) ou recursos de um usuário (pedidos, tarefas atribuídas a ele); agir em nome de um usuário (ex.: criar pedido com `usuario_id`) | O próprio usuário ou admin | Token de usuário emitido pelo login |
+| Mudar privilégio ou estado de conta (`role`, `tipo`, `is_admin`, `active`) | Só admin | Token de usuário com papel admin, ou `ADMIN_TOKEN` |
+| Operação administrativa ou sobre dados de terceiros (reset, SQL, relatórios financeiros, apagar contas, gerir catálogo, alterar status de pedidos, apagar categorias) | Só admin | idem |
+
+- **Token de usuário**: se o login já devolve um token, mesmo falso, passe a emitir um token assinado com expiração **no mesmo campo**; se não devolve nada, acrescente o campo `token`. Um middleware `require_user` lê `Authorization: Bearer <token>`, valida assinatura e expiração, carrega o usuário e recusa usuário inativo (403).
+- **Dono do recurso**: a checagem fica no controller (`if atual.id != alvo_id and not atual.is_admin: raise ForbiddenError`), não na rota.
+- **Admin**: aceite `ADMIN_TOKEN` (automação/operação) **ou** o token de um usuário cujo papel é admin.
+- Sem credencial → 401; credencial válida sem permissão → 403; no formato de erro do projeto.
+- Na dúvida entre duas linhas, escolha a que elimina o impacto descrito no relatório.
+
+### 3.2 Exclusão com dependentes
+
+Antes de mudar um `DELETE`, liste **todas** as tabelas que referenciam a entidade: FKs declaradas **e** colunas `<entidade>_id` sem FK (ex.: `itens_pedido.produto_id`). Para cada dependente:
+
+| Dependente | Tratamento |
+|---|---|
+| Pertence ao registro e não tem valor sozinho (tarefas do usuário apagado) | Cascata na mesma transação |
+| Histórico que precisa sobreviver (itens de pedido, pagamentos, notas fiscais) | **Soft delete** do pai (`ativo = 0` ou `deleted_at`; use a coluna se já existir): o `DELETE` responde como antes, o pai some das leituras públicas (GET por id → 404, fora de listagens e buscas) e não pode ser usado em operações novas (ex.: pedido com produto inativo → 400). O histórico continua íntegro e legível. Se o domínio proíbe apagar, use 409 |
+| Referência opcional | Anular a FK na mesma transação |
+
+Nunca deixe linha apontando para id inexistente. A Fase 3 confere isso com uma query de órfãos depois do `DELETE`.
+
+### 3.3 Simulações de segurança
+
+Lógica de mentira em código de produção (pagamento aprovado pelo prefixo do cartão, token previsível) é impacto HIGH. Isole a simulação atrás da mesma interface da implementação real e só a ative com configuração explícita de desenvolvimento (ex.: `PAYMENT_GATEWAY=simulated`, definida no `.env.example` e nos comandos do README). Sem essa configuração, a aplicação **falha fechada**: não sobe, ou recusa a operação (ex.: 503), em vez de aprovar. A validação confere os dois modos.
 
 ## 4. Regras para projetos já parcialmente organizados
 
@@ -122,3 +159,11 @@ Não adicione autenticação a endpoints públicos de negócio que não eram adm
 - [ ] Composition root injeta dependências; nenhum estado global mutável
 - [ ] Entry point claro e documentado no README
 - [ ] Arquivos legados substituídos foram removidos
+- [ ] Cada endpoint está numa linha da seção 3.1, com a credencial correspondente; troca de senha e de `role` exigem dono/admin
+- [ ] Nenhum `DELETE` deixa órfãos (seção 3.2), inclusive em tabelas que referenciam por coluna `<x>_id` sem FK
+- [ ] Simulações de segurança só rodam com configuração explícita de desenvolvimento (seção 3.3)
+- [ ] Inteiros do cliente (ids, quantidades) limitados ao tamanho da coluna (SQLite: 64 bits) → 404/400, nunca 500; números de ponto flutuante finitos (rejeite `NaN`/`Infinity`); campos de texto não aceitam objeto/lista
+- [ ] O error handler preserva os 4xx do framework (404, 405, 413, 415, JSON malformado) em vez de transformá-los em 500
+- [ ] Se o `.env.example` manda copiar para `.env`, a config carrega o `.env` (ex.: `python-dotenv`); senão, o README diz como exportar as variáveis
+- [ ] Efeitos colaterais externos (e-mail, webhook) têm timeout, usam a API correta da linguagem (ex.: `EmailMessage`, nunca cabeçalho montado à mão) e não derrubam a requisição
+- [ ] Nenhum código morto novo (métodos, serviços ou dependências sem uso)

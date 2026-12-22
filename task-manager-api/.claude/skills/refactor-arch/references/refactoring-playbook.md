@@ -16,10 +16,11 @@ Transformações concretas, cada uma ligada aos anti-patterns do catálogo. Os e
 | P-10 | Validação centralizada | AP-14 |
 | P-11 | Substituir APIs deprecated | AP-16 |
 | P-12 | Constantes nomeadas e remoção de duplicação | AP-18, AP-19 |
-| P-13 | Proteger endpoints administrativos e autenticação real | AP-04, AP-11 |
-| P-14 | Transação para escrita multi-etapa e integridade referencial | AP-10 |
+| P-13 | Autenticação e autorização: admin, dono do recurso, troca de senha e de privilégio | AP-04, AP-11 |
+| P-14 | Transação para escrita multi-etapa e exclusão com dependentes | AP-10 |
 | P-15 | Logging estruturado, nomes claros, remoção de código morto | AP-20, AP-21, AP-22 |
 | P-16 | Remover estado global mutável (composition root + injeção) | AP-08 |
+| P-17 | Isolar simulações de segurança (gateway de pagamento, token) com falha fechada | AP-11 |
 
 ---
 
@@ -356,6 +357,8 @@ def validate_priority(value):
         raise ValidationError("Prioridade deve ser entre 1 e 5")
     return p
 ```
+Limites: inteiros vindos do cliente cabem na coluna (SQLite: até `2**63 - 1`; acima disso, id → 404 e campo → 400); `float` só se `math.isfinite`; texto nunca aceita `dict`/`list`.
+
 Create e update chamam o mesmo validador (`partial=True` no update). Se o projeto já tem um helper de validação não usado (ex.: `process_task_data`), **reaproveite-o** no controller.
 
 ## P-11 — Substituir APIs deprecated
@@ -407,7 +410,7 @@ def is_overdue(self, now=None):
     return bool(self.due_date and self.due_date < now and self.status not in FINAL_STATUSES)
 ```
 
-## P-13 — Proteger endpoints administrativos / autenticação real
+## P-13 — Autenticação e autorização (admin, dono do recurso, senha e privilégio)
 
 **Antes**
 ```python
@@ -444,8 +447,55 @@ def executar_query():
 
 # token assinado (itsdangerous vem com Flask)
 from itsdangerous import URLSafeTimedSerializer
-token = URLSafeTimedSerializer(settings.SECRET_KEY).dumps({"user_id": user.id})
+token = URLSafeTimedSerializer(settings.SECRET_KEY, salt="auth").dumps({"user_id": user.id})
 ```
+
+**Usuário autenticado, dono do recurso e troca de senha/privilégio** (`mvc-guidelines.md` §3.1)
+
+Antes: `PUT /users/<id>` público aceita `{"password": "x"}` ou `{"role": "admin"}` de qualquer cliente.
+
+```python
+# src/middlewares/auth.py (esboço: tokens, settings, admin_token_ok e Actor vêm da composition root)
+def current_user():
+    """Usuário do token Bearer, ou None. Token inválido/expirado → 401."""
+    header = request.headers.get("Authorization", "")
+    if not header.startswith("Bearer "):
+        return None
+    try:
+        data = tokens.loads(header.removeprefix("Bearer ").strip(), max_age=settings.TOKEN_MAX_AGE)
+    except BadSignature:                      # inclui SignatureExpired
+        raise UnauthorizedError("Token inválido ou expirado")
+    user = db.session.get(User, data["user_id"])
+    if user is None:
+        raise UnauthorizedError("Token inválido ou expirado")
+    if not user.active:
+        raise ForbiddenError("Usuário inativo")
+    return user
+
+def require_user(fn):                         # injeta o usuário autenticado
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        user = current_user()
+        if user is None and not admin_token_ok():
+            raise UnauthorizedError("Autenticação requerida")
+        return fn(*args, actor=Actor(user, is_admin=admin_token_ok() or (user and user.role == "admin")), **kwargs)
+    return wrapper
+
+# controllers/user_controller.py — a regra fica no controller
+PRIVILEGED_FIELDS = ("role", "active")
+
+def update(self, user_id, payload, actor):
+    if not actor.is_admin and actor.user_id != user_id:
+        raise ForbiddenError("Sem permissão para alterar este usuário")
+    if not actor.is_admin and any(f in payload for f in PRIVILEGED_FIELDS):
+        raise ForbiddenError("Só administradores alteram role/active")
+    ...
+
+def create(self, payload, actor=None):        # cadastro público, mas sem escolher o próprio papel
+    if "role" in payload and payload["role"] != DEFAULT_ROLE and not (actor and actor.is_admin):
+        raise ForbiddenError("Só administradores definem role")
+```
+Rotas: `@require_user` nas escritas de dono e `@require_admin` (aceitando também token de usuário admin) nas administrativas. A validação chama cada uma **sem token** (401), com **token de outro usuário** (403) e com o token certo (status da baseline).
 **Node**
 ```js
 module.exports = (config) => (req, res, next) => {
@@ -492,6 +542,23 @@ try {
 } catch (e) { await db.run('ROLLBACK'); throw e; }
 ```
 ORM: `cascade="all, delete-orphan"` no relacionamento ou exclusão explícita dos filhos na mesma sessão antes do `commit()`.
+
+**Exclusão de pai com histórico** (`mvc-guidelines.md` §3.2). Antes: `DELETE FROM produtos WHERE id = ?` deixa `itens_pedido.produto_id` apontando para um produto que não existe.
+
+```python
+# models/produto_model.py — soft delete: o histórico de pedidos continua íntegro
+def delete(self, produto_id):
+    with self.db:
+        self.db.execute("UPDATE produtos SET ativo = 0 WHERE id = ?", (produto_id,))
+
+def find_by_id(self, produto_id):            # leituras públicas e novos pedidos só enxergam ativos
+    row = self.db.execute("SELECT * FROM produtos WHERE id = ? AND ativo = 1", (produto_id,)).fetchone()
+    ...
+# listagem/busca: "... WHERE ativo = 1"; listagem de pedidos lê o nome do produto mesmo inativo (JOIN sem filtro)
+```
+Checagem de órfãos na validação: `SELECT COUNT(*) FROM itens_pedido i LEFT JOIN produtos p ON p.id = i.produto_id WHERE p.id IS NULL` → `0`.
+
+**Node, conexão única**: se transações e consultas avulsas compartilham uma conexão, passe **todas** pela mesma fila (ou use `AsyncLocalStorage` para distinguir os comandos de dentro da transação); senão uma leitura concorrente enxerga dados ainda não confirmados.
 
 ## P-15 — Logging, nomes e código morto
 
@@ -553,3 +620,18 @@ module.exports = InMemoryCache;
 const cache = new InMemoryCache();
 const checkoutController = new CheckoutController({ db, cache, paymentGateway });
 ```
+
+## P-17 — Isolar simulações de segurança (falha fechada)
+
+**Antes**: `if (cc.startsWith('4')) status = 'PAID'` dentro da rota de checkout.
+
+**Depois** (`mvc-guidelines.md` §3.3)
+```js
+// src/services/paymentGateway.js — mesma interface para simulado e real
+class SimulatedPaymentGateway { async charge({ cardNumber }) { return cardNumber.startsWith('4') ? 'PAID' : 'DENIED'; } }
+class UnconfiguredPaymentGateway { async charge() { throw new ServiceUnavailableError('Gateway de pagamento não configurado'); } } // 503
+
+// src/app.js — composition root escolhe pela config
+const gateway = config.paymentGateway === 'simulated' ? new SimulatedPaymentGateway(...) : new UnconfiguredPaymentGateway();
+```
+`.env.example` (dev) traz `PAYMENT_GATEWAY=simulated`; sem ela, nenhum cartão é aprovado. A validação roda o checkout nos dois modos.

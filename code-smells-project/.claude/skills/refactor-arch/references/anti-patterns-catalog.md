@@ -74,6 +74,8 @@ Regra de ajuste: suba um nível se o problema estiver em caminho de autenticaç�
 - Rotas `/admin/*`, `reset`, `query`, `DELETE` sem nenhum decorator/middleware de auth.
 - Handler que apaga tabelas inteiras (`DELETE FROM x` sem `WHERE`) ou executa SQL recebido.
 - Relatórios financeiros/administrativos acessíveis publicamente.
+- Rota pública que altera senha, e-mail, `role`/`tipo`/`active` de **qualquer** usuário (ex.: `PUT /users/<id>` sem auth), ou cadastro que aceita `role` do body (auto-promoção a admin).
+- Escrita em nome de outro usuário só com o id no body (ex.: `usuario_id`) ou alteração de recursos de terceiros sem checar o dono.
 
 ## AP-05 — Armazenamento inseguro de senha · CRITICAL
 
@@ -120,7 +122,7 @@ Suba para CRITICAL se o dado for segredo de infraestrutura ou dado de pagamento.
 **Sinais de detecção**
 - Sequência de `INSERT`/`UPDATE` relacionados (pedido + itens + baixa de estoque; matrícula + pagamento + log) sem `BEGIN/COMMIT/ROLLBACK`.
 - `return` de erro no meio de um loop de escrita deixando dados parciais.
-- `DELETE` de entidade pai sem tratar filhos (matrículas/pagamentos órfãos) ou sem `ON DELETE` / cascade.
+- `DELETE` de entidade pai sem tratar filhos (matrículas/pagamentos órfãos) ou sem `ON DELETE` / cascade. Procure também colunas `<entidade>_id` em **outras** tabelas sem FK declarada (ex.: `itens_pedido.produto_id` ao apagar produto).
 - Verificação de estoque e baixa de estoque em passos separados sem transação (race condition).
 
 ## AP-11 — Autenticação falsa ou ausente · HIGH
