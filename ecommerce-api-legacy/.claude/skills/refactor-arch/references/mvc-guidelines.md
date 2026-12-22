@@ -113,6 +113,7 @@ Classifique **cada** endpoint do inventário numa linha desta tabela e aplique a
 | Operação | Quem pode | Credencial |
 |---|---|---|
 | Leitura pública não sensível (catálogo, listagens que já eram públicas, sempre sem campos sensíveis) | Qualquer cliente | nenhuma |
+| Leitura de dados pessoais (e-mail, papel, recursos de um usuário) | O próprio usuário ou admin; listagem de usuários só admin | Token de usuário ou admin. Se o relatório cita a exposição dessas leituras, elas **não** são "leitura pública" |
 | Cadastro de conta e login | Qualquer cliente | nenhuma (campos de privilégio no cadastro, ex.: `role`, só são aceitos de admin; de outros → 403) |
 | Alterar ou apagar a própria conta (nome, e-mail, **senha**) ou recursos de um usuário (pedidos, tarefas atribuídas a ele); agir em nome de um usuário (ex.: criar pedido com `usuario_id`) | O próprio usuário ou admin | Token de usuário emitido pelo login |
 | Mudar privilégio ou estado de conta (`role`, `tipo`, `is_admin`, `active`) | Só admin | Token de usuário com papel admin, ou `ADMIN_TOKEN` |
@@ -123,6 +124,12 @@ Classifique **cada** endpoint do inventário numa linha desta tabela e aplique a
 - **Admin**: aceite `ADMIN_TOKEN` (automação/operação) **ou** o token de um usuário cujo papel é admin.
 - Sem credencial → 401; credencial válida sem permissão → 403; no formato de erro do projeto.
 - Na dúvida entre duas linhas, escolha a que elimina o impacto descrito no relatório.
+- **Troca de senha** por quem não é admin exige a senha atual (ex.: `current_password`); sem ela, um token roubado toma a conta.
+- **E-mail como identidade**: normalize (`strip().lower()`) no cadastro, na alteração e no login, para não existirem duas contas com o mesmo e-mail.
+- **Dono não perde o recurso**: usuário comum que cria ou edita um recurso sem informar dono fica como dono; só admin deixa um recurso sem dono.
+- **Segredos de exemplo**: o `.env.example` não traz valor utilizável para `SECRET_KEY`, `ADMIN_TOKEN` ou senhas (deixe vazio, com o comando para gerar). Um valor publicado no repositório permite forjar tokens de admin, que é o mesmo impacto do segredo hardcoded.
+- **Dados de exemplo** (usuários do seed, inclusive admin com senha conhecida) só são criados quando ligados explicitamente (ex.: `SEED_DATABASE=true` no `.env.example`); o padrão sem configuração é não semear.
+- **Bind padrão** `127.0.0.1` em toda stack (no Node, passe o host para `listen`).
 
 ### 3.2 Exclusão com dependentes
 
@@ -167,3 +174,5 @@ Lógica de mentira em código de produção (pagamento aprovado pelo prefixo do 
 - [ ] Se o `.env.example` manda copiar para `.env`, a config carrega o `.env` (ex.: `python-dotenv`); senão, o README diz como exportar as variáveis
 - [ ] Efeitos colaterais externos (e-mail, webhook) têm timeout, usam a API correta da linguagem (ex.: `EmailMessage`, nunca cabeçalho montado à mão) e não derrubam a requisição
 - [ ] Nenhum código morto novo (métodos, serviços ou dependências sem uso)
+- [ ] `.env.example` sem segredo utilizável; seed de usuários desligado por padrão; bind padrão local
+- [ ] Tente o impacto por **caminhos alternativos**: token forjado com a chave do `.env.example`, `ADMIN_TOKEN` de exemplo, seed recriando admin, leitura de dados de outro usuário, troca de senha sem a senha atual
