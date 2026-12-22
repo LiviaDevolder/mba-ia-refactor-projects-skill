@@ -1,13 +1,10 @@
 {
   "name": "desafio-arquitetura-ia-boilerplate",
   "version": "1.0.0",
-  "description": "LMS API (checkout) em Express, organizada em MVC",
-  "main": "src/server.js",
+  "description": "Boilerplate com código legado para refatoração",
+  "main": "src/app.js",
   "scripts": {
-    "start": "node --env-file-if-exists=.env src/server.js"
-  },
-  "engines": {
-    "node": ">=22.9"
+    "start": "node src/app.js"
   },
   "dependencies": {
     "express": "^4.18.2",

@@ -62,6 +62,9 @@ scan AP-01 "Credencial/segredo literal" 1 \
 # AP-02 — SQL montado por concatenação/interpolação
 scan AP-02 "SQL concatenado/interpolado" 1 \
   "(SELECT|INSERT|UPDATE|DELETE)[^\"'\`]*[\"'][[:space:]]*\+|\+[[:space:]]*[\"'][^\"']*(WHERE|AND|OR|VALUES|SET|LIKE)[[:space:]]|f[\"'][^\"']*(SELECT|INSERT|UPDATE|DELETE)[^\"']*\{|\`[^\`]*(SELECT|INSERT|UPDATE|DELETE)[^\`]*\\$\{|execute\([^,)]*%[[:space:]]" -i
+# AP-02/AP-04 — SQL recebido do cliente (a rota deve ser removida, não protegida)
+scan AP-02 "SQL recebido do request" 1 \
+  "(get\(|\[)[[:space:]]*[\"']sql[\"']|(body|payload|params|args|dados|data)\.sql([^a-zA-Z0-9_]|$)" -i
 # AP-05 — hash fraco de senha
 scan AP-05 "Hash fraco (MD5/SHA1/base64)" 1 \
   "hashlib\.(md5|sha1)\(|createHash\([\"'](md5|sha1)[\"']\)|toString\([\"']base64[\"']\)"

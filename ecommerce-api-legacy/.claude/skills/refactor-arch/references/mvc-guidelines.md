@@ -80,10 +80,10 @@ Aplique o mesmo mapeamento de camadas com a convenção da linguagem (ex.: Go: `
 
 O cliente da API não pode perceber a refatoração, **exceto** pelas mudanças de segurança abaixo. Toda mudança aplicada deve ser listada em "Contract changes" no resumo final.
 
-> **Regra de prioridade.** Preservar o contrato **nunca** justifica manter o impacto de um finding CRITICAL ou HIGH. Se eliminar o impacto exige mudar o contrato (exigir credencial, responder 401/403/409, soft delete), faça a mudança, escolhendo a **menor** que elimina o impacto, e liste-a em "Contract changes". Quem tem a credencial certa continua conseguindo usar todos os fluxos legítimos.
+> **Regra de prioridade.** Preservar o contrato **nunca** justifica manter o impacto de um finding CRITICAL ou HIGH. Se eliminar o impacto exige mudar o contrato (exigir credencial, responder 401/403/409, soft delete, **remover uma rota**), faça a mudança, escolhendo a **menor** que elimina o impacto **por inteiro** e cumpre a recomendação do relatório, e liste-a em "Contract changes". Quem tem a credencial certa continua conseguindo usar todos os fluxos legítimos.
 
 **Preserve sempre**
-- Paths, métodos HTTP, nomes de campos de request (mesmo os ruins, ex.: `usr`, `eml`, `c_id` — renomeie só as variáveis internas).
+- Paths e métodos HTTP (única exceção: rotas que executam código do cliente, removidas conforme a seção 3.4), nomes de campos de request (mesmo os ruins, ex.: `usr`, `eml`, `c_id` — renomeie só as variáveis internas).
 - Shape do JSON de sucesso e status codes de sucesso (200/201).
 - Mensagens de erro de validação já existentes e seus status (400/404/409).
 - Formato de resposta de erro de cada projeto (ex.: `{"erro": ...}` vs `{"error": ...}`) — o error handler central deve produzir o **mesmo formato** que o projeto já usava.
@@ -95,7 +95,8 @@ O cliente da API não pode perceber a refatoração, **exceto** pelas mudanças 
 |---|---|
 | Campo sensível na resposta (`senha`, `password`, hash, `secret_key`, `db_path`) | Campo removido da resposta |
 | Escrita sem autorização (seção 3.1) | Mesmo path/método, exige a credencial da seção 3.1: sem credencial → 401, credencial sem permissão → 403 |
-| Endpoint administrativo/destrutivo (`/admin/*`, reset, SQL arbitrário, relatórios administrativos) | Mesmo path/método, protegido por `require_admin` (token `ADMIN_TOKEN` da config via header `X-Admin-Token` / `Authorization: Bearer`). Sem token → 401; token errado → 403. Endpoint de SQL arbitrário aceita só um único `SELECT` (escritas → 400) |
+| Endpoint que executa SQL, comando ou código recebido no request (ex.: `/admin/query`) | **Rota removida** (seção 3.4): responde 404, com ou sem credencial. Não a mantenha com autenticação, só com `SELECT`, em conexão somente leitura nem atrás de flag |
+| Endpoint administrativo/destrutivo com operação fixa (reset, relatórios administrativos) | Mesmo path/método, protegido por `require_admin` (token `ADMIN_TOKEN` da config via header `X-Admin-Token` / `Authorization: Bearer`). Sem token → 401; token errado → 403 |
 | Senha em texto puro / MD5 | Hash forte (Werkzeug `generate_password_hash` / `crypto.scrypt`); seeds gravam hash da mesma senha de exemplo |
 | Erro interno | 500 com mensagem genérica no formato do projeto, detalhe só no log |
 | Entrada inválida que antes gerava 500 (ex.: body vazio, tipo errado) | 400 com mensagem de validação |
@@ -117,7 +118,7 @@ Classifique **cada** endpoint do inventário numa linha desta tabela e aplique a
 | Cadastro de conta e login | Qualquer cliente | nenhuma (campos de privilégio no cadastro, ex.: `role`, só são aceitos de admin; de outros → 403) |
 | Alterar ou apagar a própria conta (nome, e-mail, **senha**) ou recursos de um usuário (pedidos, tarefas atribuídas a ele); agir em nome de um usuário (ex.: criar pedido com `usuario_id`) | O próprio usuário ou admin | Token de usuário emitido pelo login |
 | Mudar privilégio ou estado de conta (`role`, `tipo`, `is_admin`, `active`) | Só admin | Token de usuário com papel admin, ou `ADMIN_TOKEN` |
-| Operação administrativa ou sobre dados de terceiros (reset, SQL, relatórios financeiros, apagar contas, gerir catálogo, alterar status de pedidos, apagar categorias) | Só admin | idem |
+| Operação administrativa ou sobre dados de terceiros (reset, relatórios financeiros, apagar contas, gerir catálogo, alterar status de pedidos, apagar categorias) | Só admin | idem |
 
 - **Token de usuário**: se o login já devolve um token, mesmo falso, passe a emitir um token assinado com expiração **no mesmo campo**; se não devolve nada, acrescente o campo `token`. Um middleware `require_user` lê `Authorization: Bearer <token>`, valida assinatura e expiração, carrega o usuário e recusa usuário inativo (403).
 - **Dono do recurso**: a checagem fica no controller (`if atual.id != alvo_id and not atual.is_admin: raise ForbiddenError`), não na rota.
@@ -147,6 +148,16 @@ Nunca deixe linha apontando para id inexistente. A Fase 3 confere isso com uma q
 
 Lógica de mentira em código de produção (pagamento aprovado pelo prefixo do cartão, token previsível) é impacto HIGH. Isole a simulação atrás da mesma interface da implementação real e só a ative com configuração explícita de desenvolvimento (ex.: `PAYMENT_GATEWAY=simulated`, definida no `.env.example` e nos comandos do README). Sem essa configuração, a aplicação **falha fechada**: não sobe, ou recusa a operação (ex.: 503), em vez de aprovar. A validação confere os dois modos.
 
+### 3.4 Execução de código do cliente: remover a rota
+
+Um endpoint que executa SQL, comando de shell, expressão ou código vindo do request não tem versão segura. Com autenticação de admin e um único `SELECT`, ele ainda lê qualquer tabela, inclusive hash de senha e dados pessoais, e contorna toda a autorização da seção 3.1. Por isso:
+
+1. **Remova a rota** e tudo o que só existia para ela: handler, método de controller e de model, conexão somente leitura, validador, variável de configuração, exemplo em `*.http` e menção no README. Ela passa a responder 404 com qualquer credencial.
+2. **Não crie substituto** (flag, allowlist de queries, "só em desenvolvimento"). Consulta ad hoc se faz com o cliente do banco, fora da API.
+3. Liste a remoção em "Contract changes" e conte a rota à parte na comparação com a baseline (`<status> → 404, removida`).
+
+Isso vale só para execução de código do cliente. Operações administrativas fixas (reset, relatório) continuam existindo, protegidas por `require_admin`, a menos que o relatório recomende removê-las.
+
 ## 4. Regras para projetos já parcialmente organizados
 
 1. Mapeie cada pasta existente para a camada MVC equivalente (ex.: `routes/` = View, `models/` = Model, `services/` = Services, `utils/` = utils).
@@ -167,6 +178,8 @@ Lógica de mentira em código de produção (pagamento aprovado pelo prefixo do 
 - [ ] Entry point claro e documentado no README
 - [ ] Arquivos legados substituídos foram removidos
 - [ ] Cada endpoint está numa linha da seção 3.1, com a credencial correspondente; troca de senha e de `role` exigem dono/admin
+- [ ] Nenhuma rota executa SQL, comando ou código recebido no request (seção 3.4): a rota responde 404 e nada do suporte dela restou no código
+- [ ] Cada ação da recomendação de cada CRITICAL e HIGH foi aplicada por inteiro, sem versão reduzida (ver "Conferência das recomendações" no SKILL.md)
 - [ ] Nenhum `DELETE` deixa órfãos (seção 3.2), inclusive em tabelas que referenciam por coluna `<x>_id` sem FK
 - [ ] Simulações de segurança só rodam com configuração explícita de desenvolvimento (seção 3.3)
 - [ ] Inteiros do cliente (ids, quantidades) limitados ao tamanho da coluna (SQLite: 64 bits) → 404/400, nunca 500; números de ponto flutuante finitos (rejeite `NaN`/`Infinity`); campos de texto não aceitam objeto/lista

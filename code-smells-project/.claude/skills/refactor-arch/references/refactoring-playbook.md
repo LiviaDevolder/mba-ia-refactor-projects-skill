@@ -16,7 +16,7 @@ Transformações concretas, cada uma ligada aos anti-patterns do catálogo. Os e
 | P-10 | Validação centralizada | AP-14 |
 | P-11 | Substituir APIs deprecated | AP-16 |
 | P-12 | Constantes nomeadas e remoção de duplicação | AP-18, AP-19 |
-| P-13 | Autenticação e autorização: admin, dono do recurso, troca de senha e de privilégio | AP-04, AP-11 |
+| P-13 | Remoção de rotas que executam código do cliente; autenticação e autorização: admin, dono do recurso, troca de senha e de privilégio | AP-04, AP-11 |
 | P-14 | Transação para escrita multi-etapa e exclusão com dependentes | AP-10 |
 | P-15 | Logging estruturado, nomes claros, remoção de código morto | AP-20, AP-21, AP-22 |
 | P-16 | Remover estado global mutável (composition root + injeção) | AP-08 |
@@ -412,6 +412,8 @@ def is_overdue(self, now=None):
 
 ## P-13 — Autenticação e autorização (admin, dono do recurso, senha e privilégio)
 
+**Primeiro, remova o que não se protege.** Rota que executa SQL, comando ou código do request é **apagada**, não autenticada: `POST /admin/query` → 404 para todos, inclusive admin. Limitar a um `SELECT` não resolve, porque `SELECT senha FROM usuarios` continua funcionando. Detalhes em `mvc-guidelines.md` §3.4.
+
 **Antes**
 ```python
 @app.route("/admin/query", methods=["POST"])
@@ -440,10 +442,12 @@ def require_admin(fn):
         return fn(*args, **kwargs)
     return wrapper
 
-@admin_bp.post("/admin/query")
+# /admin/query NÃO existe mais: rota, controller, model e conexão de apoio foram apagados (mvc-guidelines.md §3.4).
+# require_admin protege só operações administrativas fixas:
+@admin_bp.post("/admin/reset-db")
 @require_admin
-def executar_query():
-    return jsonify(admin_controller.run_read_only_query(request.get_json(silent=True)))  # só um SELECT
+def resetar_banco():
+    return jsonify(admin_controller.reset_database())
 
 # token assinado (itsdangerous vem com Flask)
 from itsdangerous import URLSafeTimedSerializer

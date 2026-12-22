@@ -56,7 +56,7 @@ Regra de ajuste: suba um nível se o problema estiver em caminho de autenticaç�
 - Python: `execute("... " + var)`, `execute(f"... {var}")`, `execute("..." % var)`, `"... WHERE x = '" + valor + "'"`
 - JS: `` db.run(`... ${var}`) ``, `"... " + req.body.x`
 - Qualquer `LIKE '%" + termo + "%'` montado por concatenação
-- Endpoint que executa SQL arbitrário vindo do request (`cursor.execute(dados["sql"])`) → AP-02 **e** AP-04.
+- Endpoint que executa SQL arbitrário vindo do request (`cursor.execute(dados["sql"])`) → AP-02 **e** AP-04. Recomendação obrigatória nos dois: **remover a rota** (P-13, `mvc-guidelines.md` §3.4); autenticar ou limitar a `SELECT` não basta. O mesmo vale para `eval`/`exec`/shell com dado do request.
 
 **Não é finding**: placeholders (`?`, `%s`, `:nome`, `$1`) com parâmetros separados; métodos do ORM (`filter`, `like(f'%{q}%')` do SQLAlchemy é parametrizado).
 

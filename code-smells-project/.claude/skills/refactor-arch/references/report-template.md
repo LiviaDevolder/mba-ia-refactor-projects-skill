@@ -9,7 +9,10 @@ O relatório é impresso no chat **e** salvo em Markdown. Use exatamente esta es
 - **File**: caminho relativo à raiz do projeto + linha(s) exata(s). Vários locais separados por vírgula: `models.py:28, models.py:47-50, models.py:92`.
 - **Description**: concreta, cite o identificador/trecho (ex.: "`SECRET_KEY` = `'minha-chave-...'`"). Nunca genérica.
 - **Impact**: consequência real (segurança, manutenção, performance, correção).
-- **Recommendation**: ação + transformação do playbook (`P-xx`).
+- **Recommendation**: ação + transformação do playbook (`P-xx`). Em CRITICAL e HIGH ela é um **compromisso**: a Fase 3 precisa aplicar cada ação por inteiro. Por isso:
+  - leia as seções 3 a 3.4 de `mvc-guidelines.md` e o `P-xx` citado antes de escrever, e recomende exatamente o que eles mandam fazer (ex.: soft delete, e não "bloquear a exclusão", quando o histórico precisa sobreviver);
+  - escreva ações concretas e verificáveis, separadas por `;`, sem alternativas em aberto ("ou", "se necessário", "avaliar");
+  - dois findings sobre o mesmo trecho não podem recomendar coisas diferentes.
 - **Summary**: as contagens devem bater com os findings listados; `Total` = soma.
 - **Deprecated APIs**: se o AP-16 não tiver ocorrências, diga explicitamente "Nenhuma API deprecated encontrada para <stack/versão>".
 - **Autoverificação** (obrigatória): depois de salvar, rode `bash .claude/skills/refactor-arch/scripts/check_report.sh <relatório>` e corrija até sair `OK`. Ele confere Summary × títulos, Total, numeração, ordem e `File:` com linha — nunca escreva as contagens de memória.
