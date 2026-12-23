@@ -45,10 +45,11 @@ Impact: Quem lê o repositório pode forjar qualquer dado assinado com a chave e
 Recommendation: Ler `SECRET_KEY` do ambiente em `config/settings.py`, com chave aleatória por processo quando ausente; remover as credenciais SMTP do código junto com o serviço sem uso (finding #14); criar `.env.example` com os segredos vazios e o comando para gerá-los (P-01)
 
 ### #6 [HIGH] Dados pessoais de usuários legíveis sem autenticação (AP-06)
-File: routes/user_routes.py:10-25, routes/user_routes.py:27-40, routes/user_routes.py:153-183, routes/report_routes.py:53-68, routes/report_routes.py:103-155
-Description: `GET /users`, `GET /users/<id>`, `GET /users/<id>/tasks`, `GET /reports/summary` e `GET /reports/user/<id>` devolvem e-mail, papel, estado da conta ou a produtividade individual sem pedir credencial. As leituras de `/tasks` e `/categories` são o quadro compartilhado da aplicação, não trazem e-mail nem papel, e não fazem parte deste finding.
+File: routes/user_routes.py:10-25, routes/user_routes.py:27-40, routes/user_routes.py:153-183, routes/task_routes.py:11-63, routes/task_routes.py:65-83, routes/task_routes.py:240-271, routes/report_routes.py:53-68, routes/report_routes.py:103-155
+Description: `GET /users`, `GET /users/<id>`, `GET /users/<id>/tasks`, `GET /reports/summary` e `GET /reports/user/<id>` devolvem e-mail, papel, estado da conta ou a produtividade individual sem pedir credencial. `GET /tasks`, `GET /tasks/<id>` e `GET /tasks/search` (routes/task_routes.py) entregam as mesmas tasks com o responsável e o status, o que permite reconstruir a produtividade de cada pessoa.
 Impact: Um anônimo obtém a lista de e-mails, descobre quais contas são admin e lê o relatório de desempenho de cada pessoa.
-Recommendation: Exigir admin em `GET /users` e `GET /reports/summary`; exigir token do próprio usuário ou de admin em `GET /users/<id>`, `GET /users/<id>/tasks` e `GET /reports/user/<id>` (P-13)
+Recommendation: Exigir admin em `GET /users` e `GET /reports/summary`; exigir token do próprio usuário ou de admin em `GET /users/<id>`, `GET /users/<id>/tasks` e `GET /reports/user/<id>`; exigir token em `GET /tasks`, `GET /tasks/<id>` e `GET /tasks/search`, devolvendo a quem não é admin só as próprias tasks (P-13)
+Nota (code review): as leituras de `/tasks` foram incluídas neste finding depois da Fase 3, porque contornavam a proteção de `/users/<id>/tasks` e `/reports/user/<id>`.
 
 ### #7 [HIGH] Configuração insegura de execução (AP-12)
 File: app.py:15, app.py:34

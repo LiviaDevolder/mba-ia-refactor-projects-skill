@@ -29,7 +29,8 @@ curl -X POST http://localhost:5000/login -H 'Content-Type: application/json' \
 | Endpoint | Quem pode |
 |---|---|
 | `GET /`, `GET /health`, `POST /login` | Todos |
-| `GET /tasks`, `/tasks/<id>`, `/tasks/search`, `/tasks/stats`, `/categories` | Todos |
+| `GET /tasks/stats`, `/categories` | Todos (só totais e categorias) |
+| `GET /tasks`, `/tasks/<id>`, `/tasks/search` | Usuário autenticado, só as próprias tasks; admin, todas |
 | `POST /users` | Todos; `role` diferente de `user` só por admin |
 | `POST /tasks` | Usuário autenticado, para si mesmo; admin, para qualquer um |
 | `PUT` e `DELETE /tasks/<id>` | Dono da task ou admin |

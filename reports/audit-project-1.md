@@ -84,8 +84,8 @@ Recommendation: Abrir uma conexão por request em `flask.g` e fechá-la no teard
 File: controllers.py:24-62, controllers.py:188-220, controllers.py:237-255, controllers.py:264-292
 Description: Os "controllers" recebem `request`, validam, aplicam regras (categorias válidas em 52-54, status válidos em 242), simulam envio de e-mail/SMS/push com `print` (208-210, 248-250) e, em `health_check`, executam SQL direto.
 Impact: As regras só podem ser exercitadas por HTTP; trocar o canal de notificação exige editar handlers.
-Recommendation: Deixar `request` e `jsonify` só em `src/views/`; mover validação e regras de negócio, inclusive o cálculo de desconto, para controllers sem Flask; mover notificações para um `NotificationService`; mover o SQL de `health_check` para um model (P-04).
-Nota (Fase 3): `request` e `jsonify` também aparecem em `src/middlewares/`, que faz parte da camada HTTP: o finding #8 exige um middleware que leia o token do header e o #16 exige um error handler que responda JSON. Controllers, models e services não importam Flask.
+Recommendation: Deixar `request` e `jsonify` só na camada HTTP (`src/views/` e `src/middlewares/`); mover validação e regras de negócio, inclusive o cálculo de desconto, para controllers sem Flask; mover notificações para um `NotificationService`; mover o SQL de `health_check` para um model (P-04).
+Nota (Fase 3): a primeira versão desta recomendação citava só `src/views/`. `src/middlewares/` também faz parte da camada HTTP: o finding #8 exige um middleware que leia o token do header e o #16 exige um error handler que responda JSON. Controllers, models e services não importam Flask.
 
 ### #13 [HIGH] Acoplamento forte sem injeção de dependência (AP-09)
 File: controllers.py:2-3, models.py:1, app.py:3-4
@@ -162,7 +162,7 @@ code-smells-project/
     ├── config/settings.py
     ├── database.py         # conexão por request, schema, seed
     ├── models/             # produto, usuario, pedido, sistema
-    ├── controllers/        # produto, usuario, auth, pedido, relatorio, sistema
+    ├── controllers/        # produto, usuario (com login), pedido, relatorio, sistema
     ├── services/           # notificações, tokens
     ├── views/              # Blueprints por domínio
     ├── middlewares/        # auth, error_handler

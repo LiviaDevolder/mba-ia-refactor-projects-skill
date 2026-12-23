@@ -17,7 +17,9 @@ class TaskController:
     def __init__(self, session):
         self._session = session
 
-    def list_tasks(self):
+    def list_tasks(self, actor):
+        """Admin vê todas as tasks; os demais, só as próprias."""
+        owner_id = None if actor.is_admin else actor.user_id
         return [
             {
                 **task.to_dict(),
@@ -25,20 +27,25 @@ class TaskController:
                 'user_name': task.user.name if task.user else None,
                 'category_name': task.category.name if task.category else None,
             }
-            for task in Task.list_with_relations(self._session)
+            for task in Task.list_with_relations(self._session, owner_id)
         ]
 
-    def get_task(self, task_id):
-        task = self._find(task_id)
+    def get_task(self, task_id, actor):
+        task = self._find_managed(task_id, actor)
         return {**task.to_dict(), 'overdue': task.is_overdue()}
 
-    def search(self, text, status, priority, user_id):
+    def search(self, actor, text, status, priority, user_id):
+        owner_id = parse_query_integer(user_id, 'user_id inválido')
+        if not actor.is_admin:
+            owner_id = actor.user_id if owner_id is None else owner_id
+            if not actor.can_manage(owner_id):
+                raise ForbiddenError('Sem permissão para ver tasks de outro usuário')
         tasks = Task.search(
             self._session,
             text=text,
             status=status,
             priority=parse_query_integer(priority, 'Prioridade inválida'),
-            user_id=parse_query_integer(user_id, 'user_id inválido'),
+            user_id=owner_id,
         )
         return [task.to_dict() for task in tasks]
 
@@ -90,7 +97,7 @@ class TaskController:
     def _find_managed(self, task_id, actor):
         task = self._find(task_id)
         if not actor.can_manage(task.user_id):
-            raise ForbiddenError('Sem permissão para alterar esta task')
+            raise ForbiddenError('Sem permissão para acessar esta task')
         return task
 
     def _resolve_references(self, data, actor):

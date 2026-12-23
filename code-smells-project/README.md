@@ -9,7 +9,7 @@ python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env
-python app.py
+SEED_DATABASE=true python app.py   # com os dados de exemplo, só em desenvolvimento
 ```
 
 A aplicação sobe em `http://localhost:5000` e cria o banco SQLite (`loja.db`) no primeiro boot. No macOS, a porta 5000 costuma estar ocupada pelo AirPlay; use outra com `PORT=5001 python app.py`.
@@ -18,7 +18,7 @@ Todas as variáveis estão descritas em [.env.example](.env.example). Sem `.env`
 
 ### Dados de exemplo
 
-O `.env.example` liga `SEED_DATABASE=true`, que cria 10 produtos e três usuários de desenvolvimento em tabelas vazias:
+`SEED_DATABASE=true` cria 10 produtos e três usuários de desenvolvimento em tabelas vazias:
 
 | E-mail | Senha | Tipo |
 |---|---|---|
@@ -30,7 +30,7 @@ Não use `SEED_DATABASE=true` em produção.
 
 ### Bancos criados pela versão anterior
 
-No primeiro boot, as senhas em texto puro são convertidas para hash. As chaves estrangeiras e a unicidade de e-mail no schema só existem em bancos novos.
+No primeiro boot, as senhas em texto puro são convertidas para hash. Senhas que já são hash ficam como estão. Se dois e-mails só diferem por maiúsculas, vale a conta mais antiga, e a outra é registrada no log. As chaves estrangeiras e a unicidade de e-mail no schema só existem em bancos novos.
 
 ## Autenticação
 

@@ -31,8 +31,10 @@ class Task(db.Model):
         return session.get(cls, task_id) if task_id <= MAX_INTEGER else None
 
     @classmethod
-    def list_with_relations(cls, session):
+    def list_with_relations(cls, session, user_id=None):
         query = db.select(cls).options(joinedload(cls.user), joinedload(cls.category))
+        if user_id is not None:
+            query = query.where(cls.user_id == user_id)
         return session.scalars(query.order_by(cls.id)).all()
 
     @classmethod

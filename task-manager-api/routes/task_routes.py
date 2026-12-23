@@ -5,16 +5,20 @@ def create_task_blueprint(controller, auth):
     task_bp = Blueprint('tasks', __name__)
 
     @task_bp.get('/tasks')
-    def get_tasks():
-        return jsonify(controller.list_tasks()), 200
+    @auth.require_user
+    def get_tasks(actor):
+        return jsonify(controller.list_tasks(actor)), 200
 
     @task_bp.get('/tasks/<int:task_id>')
-    def get_task(task_id):
-        return jsonify(controller.get_task(task_id)), 200
+    @auth.require_user
+    def get_task(task_id, actor):
+        return jsonify(controller.get_task(task_id, actor)), 200
 
     @task_bp.get('/tasks/search')
-    def search_tasks():
+    @auth.require_user
+    def search_tasks(actor):
         return jsonify(controller.search(
+            actor,
             text=request.args.get('q', ''),
             status=request.args.get('status', ''),
             priority=request.args.get('priority', ''),

@@ -154,7 +154,7 @@ ecommerce-api-legacy/
     ├── app.js                     # composition root
     ├── config/index.js
     ├── database/                  # connection.js, schema.js, seed.js
-    ├── models/                    # user, course, enrollment, payment, auditLog, report
+    ├── models/                    # user, course, enrollment, payment, auditLog
     ├── controllers/               # checkout, report, user
     ├── services/                  # paymentGateway.js, passwordHasher.js
     ├── routes/                    # checkout, report, user (camada View)

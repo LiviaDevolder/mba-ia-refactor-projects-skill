@@ -1,4 +1,5 @@
 """Conexão SQLite por request, transação, schema, migração de senhas e dados de exemplo."""
+import logging
 import sqlite3
 from contextlib import contextmanager
 
@@ -7,6 +8,11 @@ from werkzeug.security import generate_password_hash
 
 from src.utils.constants import TIPO_ADMIN, TIPO_CLIENTE
 from src.utils.validators import normalizar_email
+
+logger = logging.getLogger(__name__)
+
+# Formatos gerados pelo generate_password_hash do Werkzeug
+PREFIXOS_DE_HASH = ("scrypt:", "pbkdf2:")
 
 # Gravada em PRAGMA user_version; bancos criados antes da refatoração têm 0.
 VERSAO_DO_SCHEMA = 1
@@ -126,18 +132,32 @@ def _migrar_usuarios_legados(conexao):
     """Converte senhas em texto puro para hash, uma única vez por banco."""
     if conexao.execute("PRAGMA user_version").fetchone()[0] >= VERSAO_DO_SCHEMA:
         return 0
-    usuarios = conexao.execute(
-        "SELECT id, email, senha FROM usuarios WHERE email IS NOT NULL AND senha IS NOT NULL"
-    ).fetchall()
+    senhas_em_texto = [
+        usuario
+        for usuario in conexao.execute("SELECT id, senha FROM usuarios WHERE senha IS NOT NULL").fetchall()
+        if not usuario["senha"].startswith(PREFIXOS_DE_HASH)
+    ]
     conexao.executemany(
-        "UPDATE usuarios SET email = ?, senha = ? WHERE id = ?",
-        [
-            (normalizar_email(usuario["email"]), generate_password_hash(usuario["senha"]), usuario["id"])
-            for usuario in usuarios
-        ],
+        "UPDATE usuarios SET senha = ? WHERE id = ?",
+        [(generate_password_hash(usuario["senha"]), usuario["id"]) for usuario in senhas_em_texto],
     )
+    _normalizar_emails(conexao)
     conexao.execute(f"PRAGMA user_version = {VERSAO_DO_SCHEMA}")
-    return len(usuarios)
+    return len(senhas_em_texto)
+
+
+def _normalizar_emails(conexao):
+    """O login busca pelo e-mail normalizado; se dois coincidem, vale a conta mais antiga."""
+    dono_do_email = {}
+    for usuario in conexao.execute(
+        "SELECT id, email FROM usuarios WHERE email IS NOT NULL ORDER BY id"
+    ).fetchall():
+        email = normalizar_email(usuario["email"])
+        dono = dono_do_email.setdefault(email, usuario["id"])
+        if dono != usuario["id"]:
+            logger.warning("Usuário %s tem o mesmo e-mail do usuário %s e não conseguirá entrar", usuario["id"], dono)
+        elif email != usuario["email"]:
+            conexao.execute("UPDATE usuarios SET email = ? WHERE id = ?", (email, usuario["id"]))
 
 
 def _inserir_exemplos(conexao):

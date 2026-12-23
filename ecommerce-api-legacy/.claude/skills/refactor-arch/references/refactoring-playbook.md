@@ -46,7 +46,7 @@ class Settings:
     PORT = int(os.environ.get("PORT", "5000"))           # default = porta original
     DATABASE_PATH = os.environ.get("DATABASE_PATH", "loja.db")
     ADMIN_TOKEN = os.environ.get("ADMIN_TOKEN")           # None => rotas admin negam acesso
-    CORS_ORIGINS = os.environ.get("CORS_ORIGINS", "*").split(",")
+    CORS_ORIGINS = [o.strip() for o in os.environ.get("CORS_ORIGINS", "").split(",") if o.strip()]  # vazio => nenhuma
 
 # app.py (entry point)
 from src.app import create_app
@@ -65,7 +65,7 @@ module.exports = Object.freeze({
   adminToken: process.env.ADMIN_TOKEN || '',
 });
 ```
-Crie `.env.example` com todas as chaves e valores de desenvolvimento **fictícios**. Se usar `python-dotenv`/`dotenv` já presente nas deps, carregue o `.env` na config.
+Crie `.env.example` com todas as chaves. Segredos e tokens ficam **vazios**, com o comando para gerar (`mvc-guidelines.md` §3.1); as demais trazem o valor de desenvolvimento. Se usar `python-dotenv`/`dotenv` já presente nas deps, carregue o `.env` na config.
 
 ## P-02 — Queries parametrizadas
 
@@ -107,7 +107,7 @@ class AppManager {
 src/database/connection.js      → abre o banco (wrapper Promise)
 src/database/schema.js          → CREATE TABLE + seed
 src/models/courseModel.js       → findActiveById(id)
-src/models/userModel.js         → findByEmail, create, deleteWithRelations
+src/models/userModel.js         → findByEmail, create, remove (exclusão conforme mvc-guidelines §3.2)
 src/services/paymentGateway.js  → charge(card, amount)
 src/controllers/checkoutController.js → checkout({ name, email, password, courseId, card })
 src/routes/checkoutRoutes.js    → router.post('/api/checkout', ...)
@@ -185,6 +185,8 @@ function verifyPassword(raw, stored) {
 }
 ```
 Seeds: grave `hash_password('<mesma senha de exemplo>')` para que o login de exemplo continue funcionando.
+
+Migração de banco existente: converta **só** o que ainda não é hash (no Werkzeug, valores sem o prefixo `scrypt:` ou `pbkdf2:`). Aplicar hash sobre hash inutiliza todos os logins, sem volta. Inclua contas sem e-mail e não deixe dois e-mails que só diferem por maiúsculas derrubarem o boot.
 
 ## P-06 — Serialização segura e logs sem dados sensíveis
 
@@ -539,8 +541,8 @@ with db:                                # sqlite3: commit no sucesso, rollback e
 ```js
 await db.run('BEGIN');
 try {
-  await db.run('DELETE FROM payments WHERE enrollment_id IN (SELECT id FROM enrollments WHERE user_id = ?)', [id]);
-  await db.run('DELETE FROM enrollments WHERE user_id = ?', [id]);
+  // dependente sem valor histórico: cascata. Pagamentos e pedidos: soft delete do pai, abaixo
+  await db.run('DELETE FROM sessions WHERE user_id = ?', [id]);
   await db.run('DELETE FROM users WHERE id = ?', [id]);
   await db.run('COMMIT');
 } catch (e) { await db.run('ROLLBACK'); throw e; }
