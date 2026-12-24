@@ -110,7 +110,7 @@ Proceed with refactoring (Phase 3)? [y/n]
 
 ## FASE 3 — Refatoração para MVC (somente após confirmação)
 
-1. Leia `references/mvc-guidelines.md` e `references/refactoring-playbook.md`.
+1. Leia `references/mvc-guidelines.md` e `references/refactoring-playbook.md`. Guarde o hash do relatório salvo (`shasum <relatório>`); no fim ele tem de ser o mesmo.
 2. **Baseline antes de mexer**: prepare o ambiente isolado (ver "Validação" abaixo), suba a aplicação **original** numa porta livre e registre o status code de cada endpoint do inventário (use os payloads de exemplo de `*.http`/README/seeds para POST/PUT). Derrube o processo. Se o original não subir, registre o erro e siga (a meta passa a ser "subir após a refatoração").
    Ainda no original, **prove o impacto** de cada finding CRITICAL e HIGH com a checagem descrita em "Verificação de impacto" (abaixo) e guarde o comando e o resultado: a mesma checagem será repetida no código refatorado.
 3. **Planeje** a árvore de diretórios alvo conforme a classificação de arquitetura feita na Fase 1:
@@ -126,6 +126,7 @@ Proceed with refactoring (Phase 3)? [y/n]
 5. Atualize manifestos (dependências novas), `.env.example` (todas as variáveis de configuração com valores de desenvolvimento não secretos), o README do projeto (como rodar) e qualquer script de seed para a nova estrutura.
 6. **Confira as recomendações**: releia o relatório salvo e faça a "Conferência das recomendações" (abaixo). Toda ação de CRITICAL/HIGH não aplicada, ou aplicada em parte, volta para o passo 4.
 7. **Valide** (obrigatório, ver abaixo). Se algo falhar, corrija e valide de novo até passar (máx. 3 ciclos; se ainda falhar, reporte honestamente o que falhou).
+   Depois faça a **revisão adversarial** (abaixo). Tudo o que ela achar é corrigido agora, nesta execução: a Fase 3 não entrega lista de "limitações conhecidas" que o código poderia resolver.
 8. Imprima o resumo final:
 
 ```
@@ -163,6 +164,9 @@ PHASE 3: REFACTORING COMPLETE
   ✓ Recommendation check: <a>/<a> ações de CRITICAL/HIGH aplicadas por inteiro
   ✓ Impact verification: <n>/<n> CRITICAL/HIGH eliminados
   ✓ scan_signals.sh --strict: 0 sinais bloqueantes (<n> linhas scan-ok justificadas)
+  ✓ Hostile input: <n> chamadas, 0 respostas 500, 0 Infinity/NaN
+  ✓ Adversarial review: <quem revisou>, <n> problemas achados e corrigidos
+  ✓ Report unchanged since confirmation: <hash>
 ================================
 ```
 
@@ -180,6 +184,8 @@ PHASE 3: REFACTORING COMPLETE
   - Abra o relatório salvo e copie a linha `Recommendation` de cada CRITICAL e HIGH. Não trabalhe de memória.
   - Quebre-a em ações individuais ("remover X", "proteger Y", "declarar FKs") e dê a cada uma uma evidência no código refatorado: `arquivo:linha`, `grep` ou resposta HTTP.
   - Compare com o texto literal. "Remover" quer dizer que não existe mais: `grep` sem resultado e 404 com credencial de admin. Proteger, limitar ou esconder atrás de flag é aplicação **parcial** e reprova.
-  - Ação não aplicada ou parcial: implemente-a e valide de novo. Não reescreva a recomendação para caber no que foi feito. Só há correção do relatório quando a ação se baseia num fato errado; nesse caso, acrescente uma nota ao finding com a prova.
+  - Ação não aplicada ou parcial: implemente-a e valide de novo. Não reescreva a recomendação para caber no que foi feito. **O relatório é imutável depois do `y`**: não edite o arquivo na Fase 3, nem para ajustar texto, ampliar finding ou anotar. Achado novo ou ação baseada em fato errado vai para o resumo final, com a prova.
+- **Entrada hostil** (obrigatória, em todo endpoint que lê corpo, parâmetro ou query): número enorme (`1e308`, `2**70`), negativo e `NaN`; JSON com 100 mil níveis; corpo grande; JSON malformado; `Content-Type` errado; método errado; objeto onde se espera texto. Critérios: nenhum 500, nenhum `Infinity`/`NaN` em resposta (releia também os relatórios e totais **depois** de gravar os valores extremos aceitos), nenhuma mensagem fora do idioma da API, o app continua de pé.
+- **Revisão adversarial**: releia o código refatorado como um avaliador que quer reprová-lo. Se a ferramenta tiver subagentes, delegue a um **sem o contexto desta sessão**, somente leitura mais chamadas HTTP; senão, faça você. Perguntas: o impacto de algum CRITICAL/HIGH ainda se obtém por outra rota, campo agregado ou parâmetro? Um banco criado pelo original ainda autentica? Copiar o `.env.example` deixa algo inseguro ligado? Algo do "Contract changes" ficou sem listar? Corrija o que for confirmado e repita a validação.
 - **Re-scan**: `bash .claude/skills/refactor-arch/scripts/scan_signals.sh . --strict` deve sair com 0. Sinais não bloqueantes que restarem (ex.: `print` num script CLI) devem ser justificados no resumo final; linhas com `scan-ok:` devem ter motivo verdadeiro (ex.: SQL montado só com placeholders, senha de exemplo do seed).
 - **Limpeza**: mate os processos que você iniciou (pelo PID), e apague bancos/arquivos gerados pela validação que não existiam antes (ex.: `*.db`), a menos que estejam no `.gitignore` e sejam necessários para rodar.

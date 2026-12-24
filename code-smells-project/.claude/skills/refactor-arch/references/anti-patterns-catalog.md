@@ -74,6 +74,7 @@ Regra de ajuste: suba um nível se o problema estiver em caminho de autenticaç�
 - Rotas `/admin/*`, `reset`, `query`, `DELETE` sem nenhum decorator/middleware de auth.
 - Handler que apaga tabelas inteiras (`DELETE FROM x` sem `WHERE`) ou executa SQL recebido.
 - Relatórios financeiros/administrativos acessíveis publicamente.
+- Estatísticas, contadores ou health check públicos que repetem números de um dado que deveria ser protegido.
 - Rota pública que altera senha, e-mail, `role`/`tipo`/`active` de **qualquer** usuário (ex.: `PUT /users/<id>` sem auth), ou cadastro que aceita `role` do body (auto-promoção a admin).
 - Escrita em nome de outro usuário só com o id no body (ex.: `usuario_id`) ou alteração de recursos de terceiros sem checar o dono.
 

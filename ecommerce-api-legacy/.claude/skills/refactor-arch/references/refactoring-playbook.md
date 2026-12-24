@@ -238,7 +238,9 @@ def register_error_handlers(app, error_key="erro"):          # mantenha a chave 
         return jsonify({error_key: err.message, "sucesso": False}), err.status
     @app.errorhandler(HTTPException)                         # werkzeug.exceptions: 404, 405, 413, 415... mantêm o status
     def handle_http(err):
-        message = "Recurso não encontrado" if err.code == 404 else err.description
+        messages = {400: "Requisição inválida", 404: "Recurso não encontrado", 405: "Método não permitido",
+                    413: "Requisição grande demais", 415: "Envie o corpo como application/json"}   # no idioma da API
+        message = messages.get(err.code, "Requisição não atendida")
         return jsonify({error_key: message}), err.code
     @app.errorhandler(Exception)
     def handle_unexpected(err):
@@ -251,7 +253,8 @@ def register_error_handlers(app, error_key="erro"):          # mantenha a chave 
 module.exports = (err, req, res, next) => {
   const status = err.status || 500;
   if (status >= 500) console.error(err);
-  res.status(status).send(status >= 500 ? 'Erro interno' : err.message); // mesmo formato (texto/JSON) que o endpoint já usava
+  // erros do parser (400/413/415) trazem texto em inglês do framework: troque por mensagem no idioma da API
+  res.status(status).send(status >= 500 ? 'Erro interno' : (PARSER_MESSAGES[err.type] || err.message)); // mesmo formato (texto/JSON) que o endpoint já usava
 };
 // src/utils/asyncHandler.js
 module.exports = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
@@ -360,6 +363,18 @@ def validate_priority(value):
     return p
 ```
 Limites: inteiros vindos do cliente cabem na coluna (SQLite: até `2**63 - 1`; acima disso, id → 404 e campo → 400); `float` só se `math.isfinite`; texto nunca aceita `dict`/`list`.
+
+Todo número tem também **mínimo e máximo de domínio** (`0 <= preco <= MAX_PRECO`), não só finitude: `1e308` é finito e vira `Infinity` na primeira multiplicação. Antes de serializar um total calculado, ele precisa ser finito.
+
+Corpo hostil: limite o tamanho (Flask `MAX_CONTENT_LENGTH`; Express `express.json({ limit })`) e trate o aninhamento profundo:
+
+```python
+def read_json():                      # único ponto que lê o corpo
+    try:
+        return require_json(request.get_json())
+    except RecursionError:            # 100 mil "[" estouram o parser → 500 sem isto
+        raise ValidationError("JSON inválido")
+```
 
 Create e update chamam o mesmo validador (`partial=True` no update). Se o projeto já tem um helper de validação não usado (ex.: `process_task_data`), **reaproveite-o** no controller.
 
@@ -640,4 +655,4 @@ class UnconfiguredPaymentGateway { async charge() { throw new ServiceUnavailable
 // src/app.js — composition root escolhe pela config
 const gateway = config.paymentGateway === 'simulated' ? new SimulatedPaymentGateway(...) : new UnconfiguredPaymentGateway();
 ```
-`.env.example` (dev) traz `PAYMENT_GATEWAY=simulated`; sem ela, nenhum cartão é aprovado. A validação roda o checkout nos dois modos.
+O `.env.example` traz a linha comentada (`# PAYMENT_GATEWAY=simulated`) e o README mostra como ligar em desenvolvimento; sem ela, nenhum cartão é aprovado. A validação roda o checkout nos dois modos.
