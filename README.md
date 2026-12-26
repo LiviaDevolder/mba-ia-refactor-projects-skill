@@ -137,6 +137,7 @@ Além das 5 áreas, a skill tem dois **scripts de verificação** (bash + grep/a
 14. **A proteção segue o dado, não a rota** (v5). Um número que um relatório só mostra ao admin não pode sair por `/stats` ou `/health` sem credencial.
 15. **Entrada hostil e revisão adversarial dentro da Fase 3** (v5). Números com mínimo e máximo, JSON profundo com 400, erros no idioma da API; no fim, um subagente sem o contexto da sessão ataca o resultado, e o que ele achar é corrigido na mesma execução.
 16. **Relatório imutável depois do `y`** (v5). A Fase 3 guarda o hash do relatório e confere no fim.
+17. **Integridade sob concorrência** (v6). FKs impostas pelo banco (no SQLite, `PRAGMA foreign_keys` em toda conexão), violação vira 4xx e a Fase 3 dispara exclusões junto com criações.
 
 ### Anti-patterns incluídos e por quê
 
@@ -170,6 +171,7 @@ Os anti-patterns saíram da análise manual, generalizados para qualquer stack:
 | **Correção do desafio (2ª execução devolvida)**: `PUT /users/<id>` público aceitando `role: admin` e exclusão de produto deixando itens órfãos, apesar de estarem no relatório. A regra da skill de não pôr auth em rotas de negócio e a validação só por status code deixavam o impacto passar | Skill v3: regra de prioridade, matriz de autorização, exclusão com dependentes, verificação de impacto obrigatória na Fase 3 e nova execução nos 3 projetos a partir do legado |
 | **Correção do desafio (3ª execução devolvida)**: o relatório recomendava remover o `/admin/query`, mas o código o manteve limitado a um `SELECT`, que ainda lia os hashes de senha. A própria skill mandava preservar a rota, e nada comparava a recomendação com o código | Skill v4: a rota é removida, a Fase 3 confere cada ação recomendada nos CRITICAL/HIGH, e o `scan_signals.sh` acusa SQL recebido do request. Nova execução nos 3 projetos a partir do legado |
 | **4ª execução**: o que o code review achou foi corrigido à mão, o relatório foi ajustado ao código e sobraram problemas anotados como conhecidos | Skill v5: essas lições viraram regras gerais (decisões 14 a 16) e nova execução nos 3 projetos a partir do legado, sem edição manual |
+| **5ª execução, verificação independente**: no `task-manager-api`, excluir um usuário enquanto se criavam tasks para ele dava 500 e deixava tasks órfãs | Skill v6: a regra de dependentes passou a valer também sob concorrência (decisão 17). O projeto 3 voltou ao legado e a skill rodou de novo nele |
 | **2ª execução**: o scanner não pegou `dbPass: "..."` no projeto 2 (o agente incluiu o achado manualmente). Causa: o trecho `["'\]]` do regex é lido de forma diferente pelo grep BSD do macOS (via `xargs`) e pelo GNU grep | Trocado pela forma portátil `[]"']` e testado com o `/usr/bin/grep`; o scanner passou a pegar também o `email_password` do projeto 3 |
 
 ---
@@ -184,7 +186,9 @@ Cada projeto foi processado numa **sessão nova do Claude Code** (sem o históri
 2. **parou** em `Proceed with refactoring (Phase 3)? [y/n]` e só seguiu depois de uma confirmação digitada por mim em cada sessão;
 3. na Fase 3, tirou a baseline do app original, reproduziu o impacto dos findings CRITICAL e HIGH, refatorou, conferiu cada recomendação, testou entrada hostil, passou pela revisão adversarial de um subagente sem contexto e confirmou que o relatório não mudou.
 
-Como não passei o caminho do relatório como argumento, a skill salvou `audit-<nome-do-projeto>.md`. Depois **renomeei** os três para `audit-project-{1,2,3}.md`, sem mudar o conteúdo (a última linha de cada um ainda cita o nome antigo). O código e os relatórios no repositório são a saída dessas sessões, **sem edição manual**.
+Os projetos 1 e 2 rodaram com a skill v5. O projeto 3 rodou com a v5 e, depois do problema de concorrência achado na verificação, voltou ao legado e rodou de novo com a **v6**, numa sessão nova, com `/refactor-arch ../reports/audit-project-3.md`. A v6 só acrescenta a regra de concorrência em exclusões.
+
+Nos projetos 1 e 2 não passei o caminho do relatório, então a skill salvou `audit-<nome-do-projeto>.md`. Depois **renomeei** os dois para `audit-project-{1,2}.md`, sem mudar o conteúdo (a última linha de cada um ainda cita o nome antigo). O código e os relatórios no repositório são a saída dessas sessões, **sem edição manual**.
 
 **Histórico de execuções**
 
@@ -194,7 +198,8 @@ Como não passei o caminho do relatório como argumento, a skill salvou `audit-<
 | 2ª | `878fcd0` (+ `7777f2d`, correções manuais de um code review) | Skill v2 com `scan_signals.sh` e `check_report.sh`. **Submetida e devolvida pela correção** |
 | 3ª | `708d27a` | Skill v3: autorização por operação, exclusão com dependentes e verificação de impacto. **Devolvida pela correção por causa do `/admin/query`** |
 | 4ª | `54fdf33` (+ `966c72f`, correções manuais) | Skill v4. Não reenviada: tinha código e relatórios ajustados à mão depois da execução |
-| 5ª (atual) | ver `git log` | Skill v5, a partir do código legado (commit `1d9697a`) |
+| 5ª (atual, projetos 1 e 2) | ver `git log` | Skill v5, a partir do código legado (commit `1d9697a`) |
+| 6ª (atual, projeto 3) | ver `git log` | Skill v6, a partir do código legado |
 
 ### O que as correções apontaram e como a skill mudou
 
@@ -244,7 +249,7 @@ Mudanças da v3, mantidas na v4:
 |---|---|---|---|---|---|---|---|---|---|
 | 1 — code-smells-project | Python + Flask 3.1.1 (SQLite cru) | Monolítica / flat | 4 / ~780 | 19 | 7 | 6 | 3 | 4 | **20** |
 | 2 — ecommerce-api-legacy | Node.js + Express 4.22.1 (SQLite em memória) | God Class | 3 / ~180 | 3 | 7 | 5 | 3 | 4 | **19** |
-| 3 — task-manager-api | Python + Flask 3.0.0 (Flask-SQLAlchemy) | Parcialmente em camadas | 15 / ~1158 | 22 | 5 | 2 | 5 | 4 | **16** |
+| 3 — task-manager-api | Python + Flask 3.0.0 (Flask-SQLAlchemy) | Parcialmente em camadas | 15 / ~1158 | 22 | 5 | 4 | 5 | 4 | **18** |
 
 Relatórios completos: [`reports/audit-project-1.md`](reports/audit-project-1.md), [`reports/audit-project-2.md`](reports/audit-project-2.md), [`reports/audit-project-3.md`](reports/audit-project-3.md). Os três passam no `check_report.sh`.
 
@@ -252,7 +257,7 @@ Relatórios completos: [`reports/audit-project-1.md`](reports/audit-project-1.md
 
 ### Verificação de impacto (CRITICAL/HIGH)
 
-Cada sessão reportou **13/13 (P1), 12/12 (P2) e 7/7 (P3)** impactos eliminados. A revisão adversarial de cada sessão achou e corrigiu 7, 6 e 4 problemas. Depois, fora das sessões, um subagente sem contexto conferiu por execução, em clone limpo, cada ação de cada recomendação CRITICAL e HIGH.
+Cada sessão reportou **13/13 (P1), 12/12 (P2) e 9/9 (P3)** impactos eliminados. A revisão adversarial de cada sessão achou e corrigiu 7, 6 e 5 problemas. Depois, fora das sessões, um subagente sem contexto conferiu por execução, em clone limpo, cada ação de cada recomendação CRITICAL e HIGH.
 
 | Projeto | Impacto | Original | Refatorado |
 |---|---|---|---|
@@ -268,7 +273,9 @@ Cada sessão reportou **13/13 (P1), 12/12 (P2) e 7/7 (P3)** impactos eliminados.
 | 3 | Hash de senha nas respostas, token `fake-jwt-token-<id>` | expostos | sem hash, token assinado |
 | 3 | `GET /tasks`, `/tasks/stats`, `/reports/summary`, `/users` anônimos | 200 | 401 |
 
-**Problema que a verificação independente achou e que não foi corrigido** (`task-manager-api`): se um admin exclui um usuário (ou categoria) enquanto tasks são criadas para ele, parte das requisições responde 500 e pode sobrar task apontando para o id excluído. Reproduzi: 35 de 80 criações concorrentes deram 500 e restaram 2 órfãs. O SQLite do projeto 3 está sem `PRAGMA foreign_keys`. O código original também não tinha essa proteção, e o relatório 3 não tem finding de integridade.
+No projeto 3 repeti, depois da v6, o teste que antes falhava (exclusão de usuário e de categoria junto com criações de task): nenhum 500 e 0 órfãs.
+
+A verificação independente do projeto 3 achou um caso que ficou no código: numa conta que ainda tem a senha em MD5 (banco criado pelo código original), um login feito ao mesmo tempo que a troca de senha pode regravar a senha antiga.
 
 ### Antes × depois
 
@@ -302,18 +309,19 @@ src/utils.js  (config+estado)  src/config/index.js       variáveis de ambiente 
                                src/utils/                asyncHandler, constants, errors, logger, validators
 ```
 
-**Projeto 3 — task-manager-api** (parcialmente organizado → camadas completas, preservando as pastas existentes)
+**Projeto 3 — task-manager-api** (parcialmente organizado → camadas completas em `src/`)
 ```
 ANTES                          DEPOIS
 app.py  (config hardcoded)     app.py                    entry point
-                               app_factory.py            composition root create_app
-models/  (MD5, to_dict c/ pw)  config/settings.py        ambiente/.env                     ← NOVO
-routes/  (regra + ORM)         models/                   scrypt, to_dict sem senha, consultas
-services/notification_service  controllers/              task, user, auth, category, report  ← NOVO
-utils/helpers.py (não usado)   routes/                   blueprints finos (mesmos paths), sem ORM nem models
-seed.py                        services/token_service    token assinado com expiração; notification_service (sem uso) removido
-                               middlewares/              auth (optional/require_user, require_admin), error_handler  ← NOVO
-                               utils/                    actor, constants, errors, helpers, validators
+models/  (MD5, to_dict c/ pw)  src/app.py                composition root create_app
+routes/  (regra + ORM)         src/config/               variáveis de ambiente        ← NOVO
+services/notification_service  src/database.py           SQLAlchemy com FKs ligadas
+utils/helpers.py               src/models/               scrypt, to_dict sem senha
+seed.py                        src/controllers/          auth, task, user, category, report  ← NOVO
+                               src/routes/               blueprints finos (mesmos paths)
+                               src/middlewares/          auth, error_handler          ← NOVO
+                               src/utils/                validators, constants, errors, clock
+                               (notification_service removido: código não usado)
 ```
 
 ### Mudanças de contrato intencionais (segurança)
@@ -322,7 +330,7 @@ seed.py                        services/token_service    token assinado com expi
 |---|---|
 | 1 | **`POST /admin/query` removida (404).** Usuários, pedidos, relatório, reset e escrita de produtos exigem token (401/403); quem não é admin vê só os próprios pedidos. Login ganha `token`. `senha`, `secret_key`, `db_path` e `debug` saem das respostas; contagens do `/health` só para admin. `tipo` no cadastro só de admin; e-mail repetido 409. Novos limites de validação; pedido inexistente 404. `DELETE` de produto vira soft delete. Bind `127.0.0.1`, debug e CORS desligados, usuários de exemplo só com `SEED_DATABASE=true` |
 | 2 | Relatório e `DELETE` exigem `ADMIN_TOKEN`. Checkout em e-mail existente exige a senha (401; conta desativada 403; 429 após 5 erros). Conta nova exige `pwd`. Sem `PAYMENT_GATEWAY=simulated`, 503. `DELETE` vira soft delete. Validação de formato e tamanho (400/413). Bind `127.0.0.1` |
-| 3 | Tudo exige credencial, exceto `/`, `/health`, `/login`, cadastro e `GET /categories`; usuário comum vê só as próprias tasks e números. `role`/`active` só admin; troca de senha exige `current_password`. `password` sai das respostas; `task_count` só para admin. Token assinado que expira em 8 h. Novos limites de validação; erros do framework em JSON. Seed só com `SEED_DATABASE=true`. Com SMTP configurado, passa a enviar e-mail quando um admin atribui uma task a outra pessoa |
+| 3 | Tudo exige credencial, exceto `/`, `/health`, `/login`, cadastro e `GET /categories`; usuário comum só vê e altera as próprias tasks. `role`/`active` só admin; troca da própria senha exige `current_password`. `password` sai das respostas; `task_count` só para admin. Token assinado que expira em 8 h. Novos limites de validação; 404/405 em JSON; corrida de integridade responde 409; no boot, referências órfãs antigas viram `NULL`. As variáveis de ambiente são exportadas no shell (ver `.env.example`) |
 
 Um banco criado pelo código original continua autenticando: no P1 as senhas são convertidas no boot e os usuários existentes são mantidos (inclusive o admin de exemplo, se existir); no P3 cada senha MD5 é convertida no primeiro login.
 
@@ -337,13 +345,13 @@ Um banco criado pelo código original continua autenticando: no P1 as senhas sã
 | **Fase 2** — Relatório segue o template | ✅ | ✅ | ✅ |
 | Cada finding tem arquivo e linhas exatos | ✅ | ✅ | ✅ |
 | Findings ordenados por severidade | ✅ | ✅ | ✅ |
-| Mínimo de 5 findings | ✅ 20 | ✅ 19 | ✅ 16 |
+| Mínimo de 5 findings | ✅ 20 | ✅ 19 | ✅ 18 |
 | Detecção de APIs deprecated (se aplicável) | ✅ (nenhuma) | ✅ (nenhuma) | ✅ |
 | Skill pausa e pede confirmação antes da Fase 3 | ✅ | ✅ | ✅ |
 | **Fase 3** — Estrutura de diretórios segue MVC | ✅ | ✅ | ✅ |
 | Configuração extraída para módulo de config | ✅ | ✅ | ✅ |
 | Models criados para abstrair dados | ✅ | ✅ | ✅ |
-| Views/Routes separadas | ✅ `src/views/` | ✅ `src/routes/` | ✅ `routes/` |
+| Views/Routes separadas | ✅ `src/views/` | ✅ `src/routes/` | ✅ `src/routes/` |
 | Controllers concentram o fluxo | ✅ | ✅ | ✅ |
 | Error handling centralizado | ✅ | ✅ | ✅ |
 | Entry point claro | ✅ `app.py` | ✅ `src/server.js` | ✅ `app.py` |
@@ -378,7 +386,7 @@ P3  PUT /users/2 {"role":"admin"} anônimo            401
 
 - **Monolito Python (P1)**: reestruturação completa em `src/`, com soft delete de produto para preservar o histórico de pedidos.
 - **Node/Express (P2)**: transformações próprias do ecossistema (Promises sobre o `sqlite3` com fila e transação, `asyncHandler`, `crypto.scrypt`). O pagamento continua simulado em desenvolvimento: não há gateway real para integrar.
-- **Projeto parcialmente organizado (P3)**: a skill completou as camadas sem reescrever, mantendo `models/`, `routes/` e `services/`.
+- **Projeto parcialmente organizado (P3)**: a skill reorganizou as camadas em `src/`, aproveitando os modelos e rotas que já existiam.
 
 ---
 
@@ -467,7 +475,7 @@ curl -H 'X-Admin-Token: dev-token' localhost:3055/api/admin/financial-report
 ```bash
 # terminal 1
 cd task-manager-api && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-SEED_DATABASE=true .venv/bin/python seed.py
+.venv/bin/python seed.py
 ADMIN_TOKEN=dev-token PORT=5056 .venv/bin/python app.py
 ```
 ```bash
