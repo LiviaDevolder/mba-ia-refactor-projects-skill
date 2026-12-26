@@ -581,6 +581,29 @@ Checagem de órfãos na validação: `SELECT COUNT(*) FROM itens_pedido i LEFT J
 
 **Node, conexão única**: se transações e consultas avulsas compartilham uma conexão, passe **todas** pela mesma fila (ou use `AsyncLocalStorage` para distinguir os comandos de dentro da transação); senão uma leitura concorrente enxerga dados ainda não confirmados.
 
+SQLite com ORM: ligue as FKs em toda conexão e traduza a violação.
+
+```python
+from sqlalchemy import event
+from sqlalchemy.engine import Engine
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm.exc import ObjectDeletedError, StaleDataError
+
+@event.listens_for(Engine, "connect")
+def enable_foreign_keys(connection, _record):
+    if connection.__class__.__module__.startswith("sqlite3"):
+        connection.execute("PRAGMA foreign_keys = ON")
+
+@app.errorhandler(IntegrityError)
+@app.errorhandler(ObjectDeletedError)
+@app.errorhandler(StaleDataError)
+def handle_conflict(err):
+    db.session.rollback()
+    return jsonify({"error": "O registro foi alterado ou removido; tente novamente"}), 409
+```
+
+Depois do `commit`, não releia objetos que outra requisição pode ter apagado (ex.: o usuário autenticado): guarde antes os valores de que vai precisar.
+
 ## P-15 — Logging, nomes e código morto
 
 **Antes**

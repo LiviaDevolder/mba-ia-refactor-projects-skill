@@ -147,6 +147,14 @@ Antes de mudar um `DELETE`, liste **todas** as tabelas que referenciam a entidad
 
 Nunca deixe linha apontando para id inexistente. A Fase 3 confere isso com uma query de órfãos depois do `DELETE`.
 
+**Vale também sob concorrência.** Tratar os dependentes no código não basta: uma criação simultânea entra entre o tratamento e o `DELETE`. Quem garante a integridade é o banco:
+
+- As referências têm FK declarada **e imposta**. O SQLite só impõe com `PRAGMA foreign_keys = ON` em **cada** conexão, inclusive as abertas por ORM (ver P-14).
+- Uma violação de FK, ou um registro apagado por outra requisição no meio desta, responde 4xx (404 ou 409) no formato do projeto, nunca 500.
+- A validação dispara o `DELETE` do pai junto com várias criações de dependentes, em repetidas rodadas (seção de validação do SKILL.md).
+
+Vale para todo `DELETE` físico com dependentes, mesmo que o relatório não tenha um finding de integridade.
+
 ### 3.3 Simulações de segurança
 
 Lógica de mentira em código de produção (pagamento aprovado pelo prefixo do cartão, token previsível) é impacto HIGH. Isole a simulação atrás da mesma interface da implementação real e só a ative com configuração explícita de desenvolvimento (ex.: `PAYMENT_GATEWAY=simulated`, escrita nos comandos de desenvolvimento do README; no `.env.example` ela fica comentada, para que copiar o arquivo não ligue a simulação). Sem essa configuração, a aplicação **falha fechada**: não sobe, ou recusa a operação (ex.: 503), em vez de aprovar. A validação confere os dois modos.
@@ -197,7 +205,7 @@ Se a refatoração muda o formato de algo gravado (hash de senha, colunas novas,
 - [ ] Cada endpoint está numa linha da seção 3.1, com a credencial correspondente; troca de senha e de `role` exigem dono/admin
 - [ ] Nenhuma rota executa SQL, comando ou código recebido no request (seção 3.4): a rota responde 404 e nada do suporte dela restou no código
 - [ ] Cada ação da recomendação de cada CRITICAL e HIGH foi aplicada por inteiro, sem versão reduzida (ver "Conferência das recomendações" no SKILL.md)
-- [ ] Nenhum `DELETE` deixa órfãos (seção 3.2), inclusive em tabelas que referenciam por coluna `<x>_id` sem FK
+- [ ] Nenhum `DELETE` deixa órfãos (seção 3.2), inclusive em tabelas que referenciam por coluna `<x>_id` sem FK e com criações simultâneas (FKs impostas pelo banco, sem 500)
 - [ ] Simulações de segurança só rodam com configuração explícita de desenvolvimento (seção 3.3)
 - [ ] Inteiros do cliente (ids, quantidades) limitados ao tamanho da coluna (SQLite: 64 bits) → 404/400, nunca 500; números de ponto flutuante finitos (rejeite `NaN`/`Infinity`); campos de texto não aceitam objeto/lista
 - [ ] O error handler preserva os 4xx do framework (404, 405, 413, 415, JSON malformado) em vez de transformá-los em 500, no formato e no idioma da API
