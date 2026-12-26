@@ -134,6 +134,9 @@ Além das 5 áreas, a skill tem dois **scripts de verificação** (bash + grep/a
 11. **Condições explícitas (conditional details)**: a classificação de arquitetura da Fase 1 decide o caminho da Fase 3 (monolito/God Class → reestruturação completa; parcialmente em camadas → completar as camadas que faltam preservando as existentes; em camadas → só correções pontuais).
 12. **Recomendação é compromisso.** A Fase 2 lê as regras da Fase 3 antes de recomendar, e cada recomendação CRITICAL/HIGH é escrita como ações concretas separadas por `;`. A Fase 3 relê o relatório e exige uma prova por ação. "Remover" só está cumprido se a rota responde 404 e o código de apoio sumiu; restringir não conta.
 13. **Verificação de impacto, não só de status code.** Na Fase 3, cada finding CRITICAL/HIGH vira uma checagem objetiva. Exemplos: requisição sem token ou com o token de outro usuário, query de órfãos depois do `DELETE`, `grep` no log por cartão. A checagem roda no original (o impacto acontece) e no refatorado (não acontece).
+14. **A proteção segue o dado, não a rota** (v5). Um número que um relatório só mostra ao admin não pode sair por `/stats` ou `/health` sem credencial.
+15. **Entrada hostil e revisão adversarial dentro da Fase 3** (v5). Números com mínimo e máximo, JSON profundo com 400, erros no idioma da API; no fim, um subagente sem o contexto da sessão ataca o resultado, e o que ele achar é corrigido na mesma execução.
+16. **Relatório imutável depois do `y`** (v5). A Fase 3 guarda o hash do relatório e confere no fim.
 
 ### Anti-patterns incluídos e por quê
 
@@ -166,6 +169,7 @@ Os anti-patterns saíram da análise manual, generalizados para qualquer stack:
 | A re-checagem "zero anti-patterns" da Fase 3 dependia do julgamento do agente | `scan_signals.sh --strict` como portão objetivo, com marcador `scan-ok: <motivo>` para falsos positivos legítimos (ex.: SQL montado só com placeholders) |
 | **Correção do desafio (2ª execução devolvida)**: `PUT /users/<id>` público aceitando `role: admin` e exclusão de produto deixando itens órfãos, apesar de estarem no relatório. A regra da skill de não pôr auth em rotas de negócio e a validação só por status code deixavam o impacto passar | Skill v3: regra de prioridade, matriz de autorização, exclusão com dependentes, verificação de impacto obrigatória na Fase 3 e nova execução nos 3 projetos a partir do legado |
 | **Correção do desafio (3ª execução devolvida)**: o relatório recomendava remover o `/admin/query`, mas o código o manteve limitado a um `SELECT`, que ainda lia os hashes de senha. A própria skill mandava preservar a rota, e nada comparava a recomendação com o código | Skill v4: a rota é removida, a Fase 3 confere cada ação recomendada nos CRITICAL/HIGH, e o `scan_signals.sh` acusa SQL recebido do request. Nova execução nos 3 projetos a partir do legado |
+| **4ª execução**: o que o code review achou foi corrigido à mão, o relatório foi ajustado ao código e sobraram problemas anotados como conhecidos | Skill v5: essas lições viraram regras gerais (decisões 14 a 16) e nova execução nos 3 projetos a partir do legado, sem edição manual |
 | **2ª execução**: o scanner não pegou `dbPass: "..."` no projeto 2 (o agente incluiu o achado manualmente). Causa: o trecho `["'\]]` do regex é lido de forma diferente pelo grep BSD do macOS (via `xargs`) e pelo GNU grep | Trocado pela forma portátil `[]"']` e testado com o `/usr/bin/grep`; o scanner passou a pegar também o `email_password` do projeto 3 |
 
 ---
@@ -174,24 +178,33 @@ Os anti-patterns saíram da análise manual, generalizados para qualquer stack:
 
 ### Como a execução foi feita
 
-Para provar que a skill funciona **sem depender do contexto em que foi escrita**, cada projeto foi processado numa **sessão nova do Claude Code** (sem histórico), aberta na pasta do projeto, com o comando `/refactor-arch ../reports/audit-project-N.md`. Em cada sessão:
+Cada projeto foi processado numa **sessão nova do Claude Code** (sem o histórico da conversa em que a skill foi escrita), aberta na pasta do projeto com o comando `/refactor-arch` e uma instrução curta de escopo (seguir o `SKILL.md`, não commitar). Em cada sessão:
 
 1. a skill imprimiu a Fase 1, rodou o `scan_signals.sh`, gerou o relatório da Fase 2 e o validou com o `check_report.sh`;
-2. **parou** em `Proceed with refactoring (Phase 3)? [y/n]` sem tocar em nenhum arquivo do projeto e só seguiu depois de um `y` digitado por mim na própria sessão;
-3. na Fase 3, tirou a baseline do app original e **reproduziu nele o impacto de cada finding CRITICAL e HIGH**. Depois refatorou, subiu o app, chamou todos os endpoints com e sem credencial, repetiu cada checagem de impacto e rodou `scan_signals.sh --strict`.
+2. **parou** em `Proceed with refactoring (Phase 3)? [y/n]` e só seguiu depois de uma confirmação digitada por mim em cada sessão;
+3. na Fase 3, tirou a baseline do app original, reproduziu o impacto dos findings CRITICAL e HIGH, refatorou, conferiu cada recomendação, testou entrada hostil, passou pela revisão adversarial de um subagente sem contexto e confirmou que o relatório não mudou.
+
+Como não passei o caminho do relatório como argumento, a skill salvou `audit-<nome-do-projeto>.md`. Depois **renomeei** os três para `audit-project-{1,2,3}.md`, sem mudar o conteúdo (a última linha de cada um ainda cita o nome antigo). O código e os relatórios no repositório são a saída dessas sessões, **sem edição manual**.
 
 **Histórico de execuções**
 
 | Execução | Commit | O que mudou |
 |---|---|---|
 | 1ª | `c5356d2` | Primeira versão da skill. Um erro de contagem no relatório 3 levou aos scripts de verificação |
-| 2ª | `878fcd0` (+ `7777f2d`, correções manuais de um code review) | Skill v2 com `scan_signals.sh` e `check_report.sh`. **Foi a versão submetida e devolvida pela correção** |
+| 2ª | `878fcd0` (+ `7777f2d`, correções manuais de um code review) | Skill v2 com `scan_signals.sh` e `check_report.sh`. **Submetida e devolvida pela correção** |
 | 3ª | `708d27a` | Skill v3: autorização por operação, exclusão com dependentes e verificação de impacto. **Devolvida pela correção por causa do `/admin/query`** |
-| 4ª (atual) | `54fdf33` | Skill v4, que ajusta o que a segunda correção apontou (seção a seguir). O código dos 3 projetos voltou ao legado (commit `a7e93bb`) antes de rodar |
-
-Os relatórios e o código refatorado vêm da 4ª execução (commit `54fdf33`, saída pura da skill), mais as correções do code review listadas em "Correções após o code review". Depois dela, validei os 3 apps **de forma independente** (fora das sessões), com banco novo (logs abaixo). Uma subsessão de code review revisou tudo antes do push.
+| 4ª | `54fdf33` (+ `966c72f`, correções manuais) | Skill v4. Não reenviada: tinha código e relatórios ajustados à mão depois da execução |
+| 5ª (atual) | ver `git log` | Skill v5, a partir do código legado (commit `1d9697a`) |
 
 ### O que as correções apontaram e como a skill mudou
+
+#### Revisão antes do 3º envio → skill v5
+
+| Onde | Mudança |
+|---|---|
+| `mvc-guidelines.md` §3.1 | A proteção segue o dado: estatísticas, contadores e health não entregam sem credencial o que é protegido em outra rota |
+| `mvc-guidelines.md` §3.5 e §3.6 | Entrada hostil (limites de domínio, sem `Infinity`/`NaN`, JSON profundo, erros no idioma da API) e banco criado pelo código original continua autenticando |
+| `SKILL.md`, Fase 3 | Testes de entrada hostil, revisão adversarial obrigatória e relatório imutável |
 
 #### Segunda devolução → skill v4
 
@@ -229,37 +242,33 @@ Mudanças da v3, mantidas na v4:
 
 | Projeto | Stack detectada | Arquitetura detectada | Arquivos / LOC | Endpoints | CRITICAL | HIGH | MEDIUM | LOW | Total |
 |---|---|---|---|---|---|---|---|---|---|
-| 1 — code-smells-project | Python + Flask 3.1.1 (SQLite cru) | Monolítica / flat | 4 / ~780 | 19 | 7 | 6 | 4 | 4 | **21** |
-| 2 — ecommerce-api-legacy | Node.js 22 + Express 4.18 (SQLite em memória) | God Class | 3 / ~180 | 3 | 5 | 7 | 4 | 4 | **20** |
-| 3 — task-manager-api | Python + Flask 3.0.0 (Flask-SQLAlchemy) | Parcialmente em camadas | 15 / ~1158 | 22 | 5 | 4 | 6 | 4 | **19** |
+| 1 — code-smells-project | Python + Flask 3.1.1 (SQLite cru) | Monolítica / flat | 4 / ~780 | 19 | 7 | 6 | 3 | 4 | **20** |
+| 2 — ecommerce-api-legacy | Node.js + Express 4.22.1 (SQLite em memória) | God Class | 3 / ~180 | 3 | 7 | 5 | 3 | 4 | **19** |
+| 3 — task-manager-api | Python + Flask 3.0.0 (Flask-SQLAlchemy) | Parcialmente em camadas | 15 / ~1158 | 22 | 5 | 2 | 5 | 4 | **16** |
 
 Relatórios completos: [`reports/audit-project-1.md`](reports/audit-project-1.md), [`reports/audit-project-2.md`](reports/audit-project-2.md), [`reports/audit-project-3.md`](reports/audit-project-3.md). Os três passam no `check_report.sh`.
 
-- **APIs deprecated:** projeto 3: `datetime.utcnow()` e `Model.query.get()`. Projetos 1 e 2: a skill declarou que não há nenhuma. Callbacks do `sqlite3` e `type(x) == list` aparecem como idiomas antigos, não como deprecated.
+- **APIs deprecated:** projeto 3: `datetime.utcnow()` e `Model.query.get()`. Projetos 1 e 2: a skill declarou que não há nenhuma.
 
 ### Verificação de impacto (CRITICAL/HIGH)
 
-Cada sessão provou no original e no refatorado o impacto de todos os findings CRITICAL e HIGH: **13/13 no P1, 12/12 no P2, 9/9 no P3**. Também conferiu, ação por ação, se cada recomendação CRITICAL/HIGH foi aplicada por inteiro. Os principais impactos, que repeti de forma independente:
+Cada sessão reportou **13/13 (P1), 12/12 (P2) e 7/7 (P3)** impactos eliminados. A revisão adversarial de cada sessão achou e corrigiu 7, 6 e 4 problemas. Depois, fora das sessões, um subagente sem contexto conferiu por execução, em clone limpo, cada ação de cada recomendação CRITICAL e HIGH.
 
 | Projeto | Impacto | Original | Refatorado |
 |---|---|---|---|
-| 3 | `PUT /users/2 {"role":"admin"}` sem token / com o token da própria Maria | 200, vira admin | 401 / 403 |
-| 3 | Maria troca a senha do Pedro (`PUT /users/3 {"password":...}`) | 200 | 403 (sem token: 401); o login com a senha nova falha |
-| 3 | Cadastro com `role: "admin"` | 201 admin | 403 (só admin define `role`) |
-| 3 | Login devolve `fake-jwt-token-<id>`, aceito em qualquer lugar | forjável | token assinado com expiração; forjado → 401 |
-| 3 | `GET /users` anônimo lista e-mail e papel de todos | 200 | 401 anônimo, 403 usuário comum; admin 200 |
-| 1 | `POST /admin/query` com `SELECT senha FROM usuarios` | 200, devolve as senhas | **404** sem credencial, com token de admin e com `ADMIN_TOKEN` |
-| 1 | Exclusão de produto com pedido existente | itens órfãos | soft delete: 0 órfãos, produto some do catálogo (404) e de pedidos novos (400), pedido antigo continua legível |
-| 1 | Pedido em nome de outro usuário / mudar status de pedido | 201 / 200 anônimo | 401 sem token, 403 com token de outro; admin 200 |
-| 1 | Login com `' OR '1'='1' --` | 200 | 401 |
-| 1 | `GET /usuarios` com senhas, `/health` com `secret_key` | expostos | removidos |
-| 2 | Cartão `4...` aprovado em qualquer ambiente | 200 | 200 só com `PAYMENT_GATEWAY=simulated`; sem ela, 503 |
-| 2 | Checkout com o e-mail de um usuário existente e qualquer senha | 200 | 401 (senha certa: 200) |
-| 2 | `DELETE /api/users/1` deixava matrículas e pagamentos órfãos | órfãos | soft delete; o relatório financeiro continua consistente |
-| 2 | Número do cartão e `pk_live` no log | no log | só os 4 últimos dígitos; nenhum segredo no código |
-| todos | Rotas e relatórios administrativos | públicos | 401 sem token, 403 token errado, 200 admin |
+| 1 | `POST /admin/query` executando SQL do body | 200 | **404**, com ou sem credencial |
+| 1 | Login com `' OR '1'='1' --` | entra | 401 |
+| 1 | Excluir produto com pedido | itens órfãos | soft delete, 0 órfãos |
+| 1 | Rotas administrativas, pedido em nome de outro | abertas | 401 sem token, 403 sem permissão |
+| 2 | Relatório financeiro e exclusão de usuário | públicos | 401 / 403 |
+| 2 | Cartão `4...` aprovado em qualquer ambiente | 200 | 503 sem `PAYMENT_GATEWAY=simulated` |
+| 2 | Checkout em e-mail alheio com senha errada | 200 | 401 |
+| 2 | Número do cartão e chave no log | no log | só os 4 últimos dígitos |
+| 3 | `PUT /users/<id> {"role":"admin"}` anônimo | 200 | 401 (403 para usuário comum) |
+| 3 | Hash de senha nas respostas, token `fake-jwt-token-<id>` | expostos | sem hash, token assinado |
+| 3 | `GET /tasks`, `/tasks/stats`, `/reports/summary`, `/users` anônimos | 200 | 401 |
 
-Os findings estruturais (God Class, Fat Controller, acoplamento, estado global) foram verificados pela árvore e por `grep`: nenhuma rota contém SQL/ORM, não há `global` nem conexão compartilhada, e a composition root injeta as dependências.
+**Problema que a verificação independente achou e que não foi corrigido** (`task-manager-api`): se um admin exclui um usuário (ou categoria) enquanto tasks são criadas para ele, parte das requisições responde 500 e pode sobrar task apontando para o id excluído. Reproduzi: 35 de 80 criações concorrentes deram 500 e restaram 2 órfãs. O SQLite do projeto 3 está sem `PRAGMA foreign_keys`. O código original também não tinha essa proteção, e o relatório 3 não tem finding de integridade.
 
 ### Antes × depois
 
@@ -270,7 +279,7 @@ app.py        (rotas+admin)    app.py                    entry point: create_app
 controllers.py                 src/app.py                composition root
 models.py     (God File)       src/config/settings.py    variáveis de ambiente (.env via python-dotenv)
 database.py   (conexão global) src/database.py           conexão por request, transacao(), schema, migração de senhas, seed
-                               src/models/               produto (soft delete), usuario, pedido, sistema
+                               src/models/               relatorio, produto (soft delete), usuario, pedido, sistema
                                src/controllers/          produto, usuario (com login), pedido, relatorio, sistema
                                src/views/                Blueprints por domínio
                                src/services/             notification_service, token_service (itsdangerous)
@@ -288,7 +297,7 @@ src/utils.js  (config+estado)  src/config/index.js       variáveis de ambiente 
                                src/models/               user, course, enrollment, payment, auditLog
                                src/controllers/          checkout, report, user
                                src/routes/               checkout, report, user
-                               src/services/             paymentGateway (simulado ou falha fechada), passwordHasher (scrypt)
+                               src/services/             paymentGateway (simulado ou falha fechada), passwordHasher (scrypt), attemptLimiter
                                src/middlewares/          auth (requireAdmin), errorHandler
                                src/utils/                asyncHandler, constants, errors, logger, validators
 ```
@@ -296,7 +305,8 @@ src/utils.js  (config+estado)  src/config/index.js       variáveis de ambiente 
 **Projeto 3 — task-manager-api** (parcialmente organizado → camadas completas, preservando as pastas existentes)
 ```
 ANTES                          DEPOIS
-app.py  (config hardcoded)     app.py                    composition root create_app(settings) + entry point
+app.py  (config hardcoded)     app.py                    entry point
+                               app_factory.py            composition root create_app
 models/  (MD5, to_dict c/ pw)  config/settings.py        ambiente/.env                     ← NOVO
 routes/  (regra + ORM)         models/                   scrypt, to_dict sem senha, consultas
 services/notification_service  controllers/              task, user, auth, category, report  ← NOVO
@@ -306,41 +316,29 @@ seed.py                        services/token_service    token assinado com expi
                                utils/                    actor, constants, errors, helpers, validators
 ```
 
-### Correções após o code review
-
-Antes do push, uma subsessão de code review somente leitura comparou cada recomendação CRITICAL e HIGH com o código da 4ª execução. Ela confirmou a remoção do `/admin/query` e achou os pontos abaixo. Corrigi à mão e acrescentei as regras à skill. A skill não rodou de novo depois disso.
-
-| Achado | Correção |
-|---|---|
-| P3: `GET /tasks`, `/tasks/<id>` e `/tasks/search` eram públicas e entregavam o que o HIGH #6 protege em `/users/<id>/tasks` | Exigem token; quem não é admin vê só as próprias tasks. O finding #6 do relatório foi ampliado, com nota |
-| P1: a migração de senhas aplicava hash sobre hash em bancos criados pela versão anterior, e os logins paravam de funcionar | Converte só senhas em texto puro, inclusive de contas sem e-mail. E-mails que só diferem por maiúsculas são registrados no log |
-| P1: copiar o `.env.example` criava o admin de senha conhecida | `SEED_DATABASE=false` no exemplo; os dados são ligados na linha de comando |
-| Relatórios 1 e 2: a recomendação #12 do P1 citava só `src/views/`, e as árvores propostas citavam arquivos que não foram criados | Textos ajustados ao código; a do #12 tem nota |
-| Skill: exemplos do playbook contradiziam as guidelines (CORS `*` por padrão, `DELETE` de pagamentos, leitura de tasks como pública) | Exemplos e tabela da seção 3.1 corrigidos |
-
-Achados menores que ficaram como estavam: JSON com milhares de níveis responde 500 genérico (P1 e P3), um admin consegue cadastrar preço alto o bastante para estourar o relatório de vendas (P1), alguns erros do framework vêm em inglês (P3) e as FKs do SQLite não estão ligadas no P3 (a aplicação trata os dependentes na exclusão).
-
 ### Mudanças de contrato intencionais (segurança)
 
 | Projeto | Mudança |
 |---|---|
-| 1 | **`POST /admin/query` removida (404).** **Admin** (`ADMIN_TOKEN` ou token de usuário admin): `POST/PUT/DELETE /produtos`, `GET /usuarios`, `GET /pedidos`, `PUT /pedidos/<id>/status`, `GET /relatorios/vendas`, `POST /admin/reset-db`. **Dono ou admin**: `GET /usuarios/<id>`, `GET /pedidos/usuario/<id>`, `POST /pedidos`. `POST /login` ganha o campo `token`. `senha` sai das respostas e `secret_key`/`db_path`/`debug` saem do `/health`. `DELETE /produtos/<id>` vira soft delete. Entradas antes aceitas que viram 400/404/409: pedido inexistente, usuário inexistente no pedido, e-mail inválido ou repetido, categoria inválida no PUT, quantidade ≤ 0. Entradas que davam 500 viram 400/404. Seed, CORS e debug desligados por padrão, bind `127.0.0.1` |
-| 2 | `GET /api/admin/financial-report` e `DELETE /api/users/:id` exigem `ADMIN_TOKEN`. Checkout com e-mail existente exige a senha da conta (401). `pwd` passa a ser obrigatório (antes, senha padrão `123456`). Sem `PAYMENT_GATEWAY=simulated`, o checkout responde 503. Checkout recusado não grava nada. `DELETE /api/users/:id` vira soft delete (inexistente → 404) e muda o texto de sucesso. Campos com formato inválido → 400. Erro interno → texto genérico. Seed só com `SEED_DATABASE=true`, bind `127.0.0.1` |
-| 3 | Escritas de usuários, tasks e categorias exigem credencial (401/403), conforme a tabela do README do projeto. `GET /tasks`, `/tasks/<id>` e `/tasks/search` exigem token, e quem não é admin vê só as próprias tasks. `GET /users` e `GET /reports/summary` só admin; `GET /users/<id>`, `/users/<id>/tasks` e `/reports/user/<id>`, o próprio usuário ou admin. Em `PUT /users/<id>`, `role`/`active` só admin, e troca de senha por não admin exige `current_password`. `POST /users` com `role` ≠ `user` só admin. `password` sai de todas as respostas. O token do login passa a ser assinado, no mesmo campo, e cai quando a senha muda. Tipos errados e ids acima de 64 bits: 500 → 400/404. Cor fora de `#RRGGBB` e nome de categoria vazio → 400. Erros do framework em JSON. CORS sem origem liberada por padrão e bind `127.0.0.1` |
+| 1 | **`POST /admin/query` removida (404).** Usuários, pedidos, relatório, reset e escrita de produtos exigem token (401/403); quem não é admin vê só os próprios pedidos. Login ganha `token`. `senha`, `secret_key`, `db_path` e `debug` saem das respostas; contagens do `/health` só para admin. `tipo` no cadastro só de admin; e-mail repetido 409. Novos limites de validação; pedido inexistente 404. `DELETE` de produto vira soft delete. Bind `127.0.0.1`, debug e CORS desligados, usuários de exemplo só com `SEED_DATABASE=true` |
+| 2 | Relatório e `DELETE` exigem `ADMIN_TOKEN`. Checkout em e-mail existente exige a senha (401; conta desativada 403; 429 após 5 erros). Conta nova exige `pwd`. Sem `PAYMENT_GATEWAY=simulated`, 503. `DELETE` vira soft delete. Validação de formato e tamanho (400/413). Bind `127.0.0.1` |
+| 3 | Tudo exige credencial, exceto `/`, `/health`, `/login`, cadastro e `GET /categories`; usuário comum vê só as próprias tasks e números. `role`/`active` só admin; troca de senha exige `current_password`. `password` sai das respostas; `task_count` só para admin. Token assinado que expira em 8 h. Novos limites de validação; erros do framework em JSON. Seed só com `SEED_DATABASE=true`. Com SMTP configurado, passa a enviar e-mail quando um admin atribui uma task a outra pessoa |
+
+Um banco criado pelo código original continua autenticando: no P1 as senhas são convertidas no boot e os usuários existentes são mantidos (inclusive o admin de exemplo, se existir); no P3 cada senha MD5 é convertida no primeiro login.
 
 ### Checklist de validação
 
 | Item | P1 | P2 | P3 |
 |---|---|---|---|
 | **Fase 1** — Linguagem detectada corretamente | ✅ Python | ✅ JavaScript (Node) | ✅ Python |
-| Framework detectado corretamente | ✅ Flask 3.1.1 | ✅ Express 4.18 | ✅ Flask 3.0.0 |
+| Framework detectado corretamente | ✅ Flask 3.1.1 | ✅ Express 4.22.1 | ✅ Flask 3.0.0 |
 | Domínio da aplicação descrito corretamente | ✅ E-commerce | ✅ LMS com checkout | ✅ Task Manager |
 | Número de arquivos analisados condiz com a realidade | ✅ 4 | ✅ 3 | ✅ 15 |
-| **Fase 2** — Relatório segue o template | ✅ (`check_report.sh` OK) | ✅ (`check_report.sh` OK) | ✅ (`check_report.sh` OK) |
+| **Fase 2** — Relatório segue o template | ✅ | ✅ | ✅ |
 | Cada finding tem arquivo e linhas exatos | ✅ | ✅ | ✅ |
 | Findings ordenados por severidade | ✅ | ✅ | ✅ |
-| Mínimo de 5 findings | ✅ 21 | ✅ 20 | ✅ 19 |
-| Detecção de APIs deprecated (se aplicável) | ✅ (nenhuma, declarado) | ✅ (nenhuma, declarado) | ✅ |
+| Mínimo de 5 findings | ✅ 20 | ✅ 19 | ✅ 16 |
+| Detecção de APIs deprecated (se aplicável) | ✅ (nenhuma) | ✅ (nenhuma) | ✅ |
 | Skill pausa e pede confirmação antes da Fase 3 | ✅ | ✅ | ✅ |
 | **Fase 3** — Estrutura de diretórios segue MVC | ✅ | ✅ | ✅ |
 | Configuração extraída para módulo de config | ✅ | ✅ | ✅ |
@@ -350,71 +348,39 @@ Achados menores que ficaram como estavam: JSON com milhares de níveis responde 
 | Error handling centralizado | ✅ | ✅ | ✅ |
 | Entry point claro | ✅ `app.py` | ✅ `src/server.js` | ✅ `app.py` |
 | Aplicação inicia sem erros | ✅ | ✅ | ✅ |
-| Endpoints originais respondem corretamente | ✅ 18/18 (o 19º, `/admin/query`, foi removido de propósito) | ✅ 3/3 | ✅ 22/22 |
-| Recomendações CRITICAL/HIGH aplicadas por inteiro | ✅ | ✅ | ✅ |
-| Impacto de todo CRITICAL/HIGH eliminado | ✅ 13/13 | ✅ 12/12 | ✅ 9/9 |
-| `scan_signals.sh --strict` sem sinais bloqueantes | ✅ 0 | ✅ 0 (1 `scan-ok`: senha de exemplo do seed) | ✅ 0 |
+| Endpoints originais respondem corretamente | ✅ 18/18 (`/admin/query` removido de propósito) | ✅ 3/3 | ✅ 22/22 |
 
-### Logs da validação independente
+### Logs de execução após a refatoração
 
-Feita fora das sessões que refatoraram, com banco novo e `ADMIN_TOKEN=tok`. A coluna mostra o status HTTP recebido.
+Trechos das chamadas que fiz em clone limpo (status HTTP):
 
-**Projeto 1** (`python app.py` com `SEED_DATABASE=true`)
 ```
-POST /admin/query {"sql":"SELECT senha FROM usuarios"}   sem credencial 404 | token de admin 404 | ADMIN_TOKEN 404
-POST /login ' OR '1'='1' --      401
-GET /usuarios, /pedidos, /relatorios/vendas              sem token 401 | cliente 403 | admin 200
-POST /produtos                   sem token 401 | cliente 403 | admin 201 | preço infinito 400
-POST /pedidos (joao)             201 | sem token 401 | em nome de outro 403 | sem estoque 400 | quantidade -1 400
-  segundo item inexistente       400, estoque do primeiro intacto (rollback)
-DELETE /produtos/11              sem token 401 | admin 200
-  órfãos em itens_pedido: 0 | GET /produtos/11 404 | novo pedido com ele 400 | pedido antigo mantém o nome
-GET /usuarios/3 e /pedidos/usuario/3 com o token do joao 403
-POST /usuarios com "tipo":"admin" → 201, gravado como cliente | e-mail repetido 409
-POST /admin/reset-db             sem token 401 | cliente 403 | admin 200
-senhas no banco: scrypt | tracebacks no log: 0 | e-mails no log: 0
-banco criado pela 3ª execução e banco legado: logins 200 em dois boots seguidos, 0 senhas em texto
-```
-
-**Projeto 2** (`node src/server.js` com `SEED_DATABASE=true`)
-```
-sem PAYMENT_GATEWAY:            POST /api/checkout (cartão 4...)          503
-PAYMENT_GATEWAY=simulated:      novo usuário 200 | cartão 5... 400
-                                e-mail do Leonan: senha errada 401 | senha certa 200
-GET /api/admin/financial-report sem token 401 | token errado 403 | admin 200
-DELETE /api/users/1             sem token 401 | admin 200 → relatório mantém nome e valores
-checkout com o e-mail da conta excluída → cria outra conta (id 2); a antiga segue excluída
-body de 200 KB 413 | JSON malformado 400 | cartão completo no log: 0 | erros no log: 0
-```
-
-**Projeto 3** (`seed.py` + `python app.py`)
-```
-PUT /users/2 {"role":"admin"}         sem token 401 | maria 403
-PUT /users/3 {"password":...}         maria 403
-PUT /users/2 senha                    sem current_password 400 | errada 403 | certa 200 (o token antigo passa a dar 401)
-POST /users {"role":"admin"}          anônimo 403
-token "fake-jwt-token-1"              401
-GET /users, /reports/summary          sem token 401 | maria 403 | admin 200
-GET /users/3, /users/3/tasks, /reports/user/3 com o token da maria 403
-GET /tasks e /tasks/search            sem token 401 | maria 200, só as 3 dela | admin 200, as 10
-GET /tasks/1 e /tasks/search?user_id=1 com o token da maria 403
-PUT e DELETE /tasks/1 (de outro)      maria 403 | sem token 401 | task da própria maria 200
-POST /categories                      sem token 401 | maria 403 | admin 201
-DELETE /users/3 e /categories/1 (admin) → 0 órfãos
-usuário desativado: login 403 | password em respostas: nenhuma | tracebacks no log: 0
+P1  POST /admin/query (anônimo | ADMIN_TOKEN)        404 | 404
+    POST /login ' OR '1'='1' --                      401
+    POST /login admin de exemplo                     200
+    POST /pedidos                                    201
+    DELETE /produtos/1 (anônimo | admin)             401 | 200, depois GET 404, 0 órfãos
+    POST /produtos preco 1e308                       400
+    POST /login com 100 mil "["                      400
+P2  checkout sem gateway                             503
+    checkout simulado | e-mail existente, senha errada   200 | 401
+    GET financial-report (sem | errado | certo)      401 | 403 | 200
+    DELETE /api/users/1 (sem | com token)            401 | 200
+    número do cartão ou pk_live no log               0 linhas
+P3  PUT /users/2 {"role":"admin"} anônimo            401
+    GET /tasks, /tasks/stats, /reports/summary, /users anônimos   401
+    GET /categories anônimo                          200
+    POST /login com 100 mil "["                      400 "JSON inválido"
+    POST /login sem Content-Type JSON                415 "Envie o corpo como application/json"
 ```
 
 ### Observações sobre o comportamento em stacks diferentes
 
-- **Monolito Python (P1)**: reestruturação completa em `src/`. O domínio tinha histórico (itens de pedido), e a skill escolheu soft delete de produto em vez de cascata, usando a coluna `ativo` que já existia.
-- **Node/Express (P2)**: a skill aplicou transformações próprias do ecossistema: wrapper Promise com fila única e `AsyncLocalStorage` para transações, `asyncHandler`, `crypto.scrypt` nativo e `process.loadEnvFile`. A simulação de pagamento ficou atrás da mesma interface de um gateway real e só é usada com configuração explícita.
-- **Projeto parcialmente organizado (P3)**: a skill completou as camadas sem reescrever. Manteve `models/`, `routes/` e `services/` e criou `controllers/`, `middlewares/` e `config/`. Também removeu o `NotificationService`, que nenhuma parte do legado usava.
-- **Limites conhecidos**:
-  - o pagamento do P2 continua simulado no ambiente de desenvolvimento (não há gateway real para integrar);
-  - sem `SECRET_KEY` configurada, a chave é aleatória por processo: tokens não sobrevivem a restart nem valem entre vários workers.
+- **Monolito Python (P1)**: reestruturação completa em `src/`, com soft delete de produto para preservar o histórico de pedidos.
+- **Node/Express (P2)**: transformações próprias do ecossistema (Promises sobre o `sqlite3` com fila e transação, `asyncHandler`, `crypto.scrypt`). O pagamento continua simulado em desenvolvimento: não há gateway real para integrar.
+- **Projeto parcialmente organizado (P3)**: a skill completou as camadas sem reescrever, mantendo `models/`, `routes/` e `services/`.
 
 ---
-
 
 ## D) Como Executar
 
@@ -449,11 +415,11 @@ Fluxo: a skill imprime a **Fase 1**, imprime e salva o relatório da **Fase 2** 
 Para rodar de novo sobre o código **original** (legado), restaure o projeto e mantenha a versão atual da skill:
 
 ```bash
-git restore --source=a7e93bb --staged --worktree -- code-smells-project/
+git restore --source=1d9697a --staged --worktree -- code-smells-project/
 git restore --source=main --staged --worktree -- code-smells-project/.claude/
 ```
 
-Use `git restore`, e não `git checkout a7e93bb -- <projeto>/`: o `checkout` deixaria os arquivos refatorados misturados com os legados.
+Use `git restore`, e não `git checkout 1d9697a -- <projeto>/`: o `checkout` deixaria os arquivos refatorados misturados com os legados.
 
 Os scripts da skill também podem ser rodados à mão, de dentro da pasta de um projeto:
 
@@ -501,7 +467,7 @@ curl -H 'X-Admin-Token: dev-token' localhost:3055/api/admin/financial-report
 ```bash
 # terminal 1
 cd task-manager-api && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-.venv/bin/python seed.py
+SEED_DATABASE=true .venv/bin/python seed.py
 ADMIN_TOKEN=dev-token PORT=5056 .venv/bin/python app.py
 ```
 ```bash
